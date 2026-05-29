@@ -1,0 +1,53 @@
+{
+  "file": "combat.c",
+  "replacements": [
+    {
+      "old": "\t\t\t\tcase 0:\n\t\t\t\t\tanimId = 0x0D;",
+      "new": "\t\t\t\tcase SWINGANIM_SLASH:\n\t\t\t\t\tanimId = 0x0D;"
+    },
+    {
+      "old": "\t\t\t\tcase 1:\n\t\t\t\t\tanimId = 0x0C;",
+      "new": "\t\t\t\tcase SWINGANIM_BACKHAND:\n\t\t\t\t\tanimId = 0x0C;"
+    },
+    {
+      "old": "\t\t\t\tcase 2:\n\t\t\t\t\tanimId = 0x0E;",
+      "new": "\t\t\t\tcase SWINGANIM_OVERHEAD:\n\t\t\t\t\tanimId = 0x0E;"
+    },
+    {
+      "old": "\t\t\tcase 0:\n\t\t\t\tanimId = 0x09;",
+      "new": "\t\t\tcase SWINGANIM_SLASH:\n\t\t\t\tanimId = 0x09;"
+    },
+    {
+      "old": "\t\t\tcase 1:\n\t\t\t\tanimId = 0x0B;",
+      "new": "\t\t\tcase SWINGANIM_BACKHAND:\n\t\t\t\tanimId = 0x0B;"
+    },
+    {
+      "old": "\t\t\tcase 2:\n\t\t\t\tanimId = 0x0A;",
+      "new": "\t\t\tcase SWINGANIM_OVERHEAD:\n\t\t\t\tanimId = 0x0A;"
+    },
+    {
+      "old": "\tcase 0:\n\t\tif ((int)mob->swingProgress >= windUpThreshold)",
+      "new": "\tcase SWING_IDLE:\n\t\tif ((int)mob->swingProgress >= windUpThreshold)"
+    },
+    {
+      "old": "\t\t\tmob->swingState = 1;\n\t\t\tmob->swingProgress = (uint32_t)windUpThreshold;",
+      "new": "\t\t\tmob->swingState = SWING_WINDUP;\n\t\t\tmob->swingProgress = (uint32_t)windUpThreshold;"
+    },
+    {
+      "old": "\tcase 1:\n\t\tif ((int)mob->swingProgress >= windUpDelay)",
+      "new": "\tcase SWING_WINDUP:\n\t\tif ((int)mob->swingProgress >= windUpDelay)"
+    },
+    {
+      "old": "\t\t\tmob->swingState = 2;\n\t\t\tmob->swingProgress = (uint32_t)windUpDelay;",
+      "new": "\t\t\tmob->swingState = SWING_READY;\n\t\t\tmob->swingProgress = (uint32_t)windUpDelay;"
+    },
+    {
+      "old": "\t\t\tmob->swingState = 0;\n\t\t\tmob->swingProgress = 0;",
+      "new": "\t\t\tmob->swingState = SWING_IDLE;\n\t\t\tmob->swingProgress = 0;"
+    },
+    {
+      "old": "\t\t\tmob->swingProgress = 0;\n\t\t\treturn 3;",
+      "new": "\t\t\tmob->swingProgress = 0;\n\t\t\treturn SWING_FIRED;"
+    }
+  ]
+}

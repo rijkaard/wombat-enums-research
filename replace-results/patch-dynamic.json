@@ -1,0 +1,15 @@
+{
+  "file": "dynamic.c",
+  "replacements": [
+    {"old": "case 'b': {\n\t\t\t\tCBulletinBoard *bb = calloc(1, sizeof(CBulletinBoard));", "new": "case SAVE_BBOARD: {\n\t\t\t\tCBulletinBoard *bb = calloc(1, sizeof(CBulletinBoard));"},
+    {"old": "case 'c':\n\t\t\t\tobj = calloc(1, sizeof(CContainer));\n\t\t\t\tif (obj != NULL)\n\t\t\t\t\tCContainer_Constructor((CContainer *)obj);", "new": "case SAVE_CONTAINER:\n\t\t\t\tobj = calloc(1, sizeof(CContainer));\n\t\t\t\tif (obj != NULL)\n\t\t\t\t\tCContainer_Constructor((CContainer *)obj);"},
+    {"old": "case 'e':\n\t\t\t\tobj = CEgg_Constructor(calloc(1, sizeof(CItem)));", "new": "case SAVE_EGG:\n\t\t\t\tobj = CEgg_Constructor(calloc(1, sizeof(CItem)));"},
+    {"old": "case 'g': {\n\t\t\t\tCNPC *npc = calloc(1, sizeof(CNPC));\n\t\t\t\tif (npc != NULL)\n\t\t\t\t\tCGuard_Constructor(npc);", "new": "case SAVE_GUARD: {\n\t\t\t\tCNPC *npc = calloc(1, sizeof(CNPC));\n\t\t\t\tif (npc != NULL)\n\t\t\t\t\tCGuard_Constructor(npc);"},
+    {"old": "case 'm': {\n\t\t\t\tCMobile *mob = calloc(1, sizeof(CMobile));", "new": "case SAVE_MOBILE: {\n\t\t\t\tCMobile *mob = calloc(1, sizeof(CMobile));"},
+    {"old": "case 'n': {\n\t\t\t\tCNPC *npc = calloc(1, sizeof(CNPC));\n\t\t\t\tif (npc != NULL)\n\t\t\t\t\tCResourceMobile_Init(&npc->mobile);", "new": "case SAVE_NPC: {\n\t\t\t\tCNPC *npc = calloc(1, sizeof(CNPC));\n\t\t\t\tif (npc != NULL)\n\t\t\t\t\tCResourceMobile_Init(&npc->mobile);"},
+    {"old": "case 'p': {\n\t\t\t\tCPlayer *player = calloc(1, sizeof(CPlayer));", "new": "case SAVE_PLAYER: {\n\t\t\t\tCPlayer *player = calloc(1, sizeof(CPlayer));"},
+    {"old": "case 's': {\n\t\t\t\tCNPC *npc = calloc(1, sizeof(CNPC));\n\t\t\t\tif (npc != NULL)\n\t\t\t\t\tCShopkeeper_ConstructorNoArgs(npc);", "new": "case SAVE_SHOPKEEPER: {\n\t\t\t\tCNPC *npc = calloc(1, sizeof(CNPC));\n\t\t\t\tif (npc != NULL)\n\t\t\t\t\tCShopkeeper_ConstructorNoArgs(npc);"},
+    {"old": "case 'w':\n\t\t\t\tobj = calloc(1, sizeof(CContainer));\n\t\t\t\tif (obj != NULL)\n\t\t\t\t\tCWeapon_ConstructorFromItem(obj);", "new": "case SAVE_WEAPON:\n\t\t\t\tobj = calloc(1, sizeof(CContainer));\n\t\t\t\tif (obj != NULL)\n\t\t\t\t\tCWeapon_ConstructorFromItem(obj);"},
+    {"old": "case 'z': {\n\t\t\t\tCSignpost *sp = calloc(1, sizeof(CSignpost));", "new": "case SAVE_SIGNPOST: {\n\t\t\t\tCSignpost *sp = calloc(1, sizeof(CSignpost));"}
+  ]
+}

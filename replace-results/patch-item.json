@@ -1,0 +1,45 @@
+{
+  "file": "item.c",
+  "replacements": [
+    {
+      "old": "\tswitch (moveType) {\n\tcase 0:",
+      "new": "\tswitch (moveType) {\n\tcase SMT_WALK:"
+    },
+    {
+      "old": "\tcase 1:\n\tcase 6:\n\tcase 8:\n\t\tif (flags & 0x240)",
+      "new": "\tcase SMT_RUN:\n\tcase SMT_DOOR_AWARE:\n\tcase SMT_MOUNT:\n\t\tif (flags & 0x240)"
+    },
+    {
+      "old": "\t\tif (moveType == 6) {",
+      "new": "\t\tif (moveType == SMT_DOOR_AWARE) {"
+    },
+    {
+      "old": "\tcase 2:\n\t\tif (flags & 0x240)\n\t\t\tresult |= 0x40;\n\t\tif (((int (*)(void *))VT_FN(self, VT_GET_HEIGHT))(self) < 0x14 && !(flags & 0x10))",
+      "new": "\tcase SMT_FLY:\n\t\tif (flags & 0x240)\n\t\t\tresult |= 0x40;\n\t\tif (((int (*)(void *))VT_FN(self, VT_GET_HEIGHT))(self) < 0x14 && !(flags & 0x10))"
+    },
+    {
+      "old": "\tcase 3:\n\tcase 4:\n\t\tif (flags & 0x80)\n\t\t\tresult |= 0x200;",
+      "new": "\tcase SMT_CREATURE_A:\n\tcase SMT_CREATURE_B:\n\t\tif (flags & 0x80)\n\t\t\tresult |= 0x200;"
+    },
+    {
+      "old": "\tcase 5:\n\t\tif (flags & 0x240)\n\t\t\tresult |= 0x40;\n\t\tif ((flags & 0x200) && !(flags & 0x40))",
+      "new": "\tcase SMT_EXTENDED:\n\t\tif (flags & 0x240)\n\t\t\tresult |= 0x40;\n\t\tif ((flags & 0x200) && !(flags & 0x40))"
+    },
+    {
+      "old": "\tcase 7:\n\t\treturn 0x200;",
+      "new": "\tcase SMT_WATER:\n\t\treturn 0x200;"
+    },
+    {
+      "old": "\tcase 0x4000:\n\t\tstrcat(g_ItemNameBuf, \"a \");",
+      "new": "\tcase ARTICLE_A:\n\t\tstrcat(g_ItemNameBuf, \"a \");"
+    },
+    {
+      "old": "\tcase 0x8000:\n\t\tstrcat(g_ItemNameBuf, \"an \");",
+      "new": "\tcase ARTICLE_AN:\n\t\tstrcat(g_ItemNameBuf, \"an \");"
+    },
+    {
+      "old": "\tcase 0xC000:\n\t\tstrcat(g_ItemNameBuf, \"the \");",
+      "new": "\tcase ARTICLE_THE:\n\t\tstrcat(g_ItemNameBuf, \"the \");"
+    }
+  ]
+}

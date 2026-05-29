@@ -1,0 +1,24 @@
+{
+  "file": "mobile.c",
+  "replacements": [
+    {"old": "\tcase 0:\n\t\treturn this->baseStr;", "new": "\tcase STAT_STR:\n\t\treturn this->baseStr;"},
+    {"old": "\tcase 1:\n\t\treturn this->baseDex;", "new": "\tcase STAT_DEX:\n\t\treturn this->baseDex;"},
+    {"old": "\tcase 2:\n\t\treturn this->baseInt;", "new": "\tcase STAT_INT:\n\t\treturn this->baseInt;"},
+    {"old": "\tcase 0:\n\t\tthis->baseStr = value;", "new": "\tcase STAT_STR:\n\t\tthis->baseStr = value;"},
+    {"old": "\tcase 1:\n\t\tthis->baseDex = value;", "new": "\tcase STAT_DEX:\n\t\tthis->baseDex = value;"},
+    {"old": "\tcase 2:\n\t\tthis->baseInt = value;", "new": "\tcase STAT_INT:\n\t\tthis->baseInt = value;"},
+    {"old": "\tcase 0:\n\t\treturn this->strBonus;", "new": "\tcase STAT_STR:\n\t\treturn this->strBonus;"},
+    {"old": "\tcase 1:\n\t\treturn this->dexBonus;", "new": "\tcase STAT_DEX:\n\t\treturn this->dexBonus;"},
+    {"old": "\tcase 2:\n\t\treturn this->intBonus;", "new": "\tcase STAT_INT:\n\t\treturn this->intBonus;"},
+    {"old": "\tcase 0:\n\t\tthis->strBonus = value;", "new": "\tcase STAT_STR:\n\t\tthis->strBonus = value;"},
+    {"old": "\tcase 1:\n\t\tthis->dexBonus = value;", "new": "\tcase STAT_DEX:\n\t\tthis->dexBonus = value;"},
+    {"old": "\tcase 2:\n\t\tthis->intBonus = value;", "new": "\tcase STAT_INT:\n\t\tthis->intBonus = value;"},
+    {"old": "\tcase 0:\n\t\tPacketManager_MakePacket_HP_HEALTH(buf,", "new": "\tcase STATUPDATE_HP:\n\t\tPacketManager_MakePacket_HP_HEALTH(buf,"},
+    {"old": "\tcase 1:\n\t\tPacketManager_MakePacket_MANA_HEALTH(buf,", "new": "\tcase STATUPDATE_MANA:\n\t\tPacketManager_MakePacket_MANA_HEALTH(buf,"},
+    {"old": "\tcase 2:\n\t\tPacketManager_MakePacket_FAT_HEALTH(buf,", "new": "\tcase STATUPDATE_STAMINA:\n\t\tPacketManager_MakePacket_FAT_HEALTH(buf,"},
+    {"old": "\tcase 3:\n\t\tPacketManager_MakePacket_HEALTH(buf,", "new": "\tcase STATUPDATE_ALL:\n\t\tPacketManager_MakePacket_HEALTH(buf,"},
+    {"old": "\tcase 0:\n\t\tchoice1 = 2;\n\t\tchoice2 = 1;", "new": "\tcase STAT_STR:\n\t\tchoice1 = 2;\n\t\tchoice2 = 1;"},
+    {"old": "\tcase 2:\n\t\tchoice1 = 0;", "new": "\tcase STAT_INT:\n\t\tchoice1 = 0;"},
+    {"old": "\tcase 1:\n\t\tchoice1 = 2;\n\t\tchoice2 = 0;", "new": "\tcase STAT_DEX:\n\t\tchoice1 = 2;\n\t\tchoice2 = 0;"}
+  ]
+}

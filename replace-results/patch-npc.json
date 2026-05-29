@@ -1,0 +1,101 @@
+{
+  "file": "npc.c",
+  "replacements": [
+    {
+      "old": "\tcase 0:\n\t\tCombatInitiate((CMobile *)self, (CMobile *)targets[chosenIdx].entity, 1);",
+      "new": "\tcase SCAN_ACTION_ATTACK:\n\t\tCombatInitiate((CMobile *)self, (CMobile *)targets[chosenIdx].entity, 1);"
+    },
+    {
+      "old": "\tcase 1:\n\t\tif (VT_IsNPC(targets[chosenIdx].entity)) {",
+      "new": "\tcase SCAN_ACTION_PACK_MERGE:\n\t\tif (VT_IsNPC(targets[chosenIdx].entity)) {"
+    },
+    {
+      "old": "\tcase 2:\n\t\tCLocation_SetLoc(&((CNPC *)self)->patrolTarget, &self->resourceEntity.entity.location);",
+      "new": "\tcase SCAN_ACTION_FLEE:\n\t\tCLocation_SetLoc(&((CNPC *)self)->patrolTarget, &self->resourceEntity.entity.location);"
+    },
+    {
+      "old": "\tcase 10:\n\t\tstateName = \"Idle\";",
+      "new": "\tcase ISCAN_IDLE:\n\t\tstateName = \"Idle\";"
+    },
+    {
+      "old": "\tcase 0:\n\t\tstateName = \"Wander\";",
+      "new": "\tcase ISCAN_WANDER:\n\t\tstateName = \"Wander\";"
+    },
+    {
+      "old": "\tcase 1:\n\t\tstateName = \"Pursue\";",
+      "new": "\tcase ISCAN_PURSUE:\n\t\tstateName = \"Pursue\";"
+    },
+    {
+      "old": "\tcase 2:\n\t\tstateName = \"Runaway\";",
+      "new": "\tcase ISCAN_RUNAWAY:\n\t\tstateName = \"Runaway\";"
+    },
+    {
+      "old": "\tcase 3:\n\t\tstateName = \"Combat\";",
+      "new": "\tcase ISCAN_COMBAT:\n\t\tstateName = \"Combat\";"
+    },
+    {
+      "old": "\tcase 4:\n\t\tstateName = \"Following\";",
+      "new": "\tcase ISCAN_FOLLOWING:\n\t\tstateName = \"Following\";"
+    },
+    {
+      "old": "\tcase 5:\n\t\tstateName = \"Talking\";",
+      "new": "\tcase ISCAN_TALKING:\n\t\tstateName = \"Talking\";"
+    },
+    {
+      "old": "\tcase 6:\n\t\tstateName = \"Loiter\";",
+      "new": "\tcase ISCAN_LOITER:\n\t\tstateName = \"Loiter\";"
+    },
+    {
+      "old": "\tcase 7:\n\t\tstateName = \"Sleep\";",
+      "new": "\tcase ISCAN_SLEEP:\n\t\tstateName = \"Sleep\";"
+    },
+    {
+      "old": "\tcase 1: // WANDER - gentle walk",
+      "new": "\tcase NPC_ANIM_WANDER: // WANDER - gentle walk"
+    },
+    {
+      "old": "\tcase 2: // IDLE SOUND",
+      "new": "\tcase NPC_ANIM_IDLE_SOUND: // IDLE SOUND"
+    },
+    {
+      "old": "\tcase 3: // WANDER WITH VARIETY",
+      "new": "\tcase NPC_ANIM_WANDER_VARIETY: // WANDER WITH VARIETY"
+    },
+    {
+      "old": "\tcase 4: // COMBAT SWING - play attack animation + weapon sound",
+      "new": "\tcase NPC_ANIM_COMBAT_SWING: // COMBAT SWING - play attack animation + weapon sound"
+    },
+    {
+      "old": "\tcase 5: // COMBAT WANDER",
+      "new": "\tcase NPC_ANIM_COMBAT_WANDER: // COMBAT WANDER"
+    },
+    {
+      "old": "\tcase 0:\n\t\t// IdleScan \"reset\" - patrolTarget set, isWalking=1",
+      "new": "\tcase ISCAN_WANDER:\n\t\t// IdleScan \"reset\" - patrolTarget set, isWalking=1"
+    },
+    {
+      "old": "\tcase 1:\n\t\t// IdleScan pursuit trigger (1/10 chance, line 571)",
+      "new": "\tcase ISCAN_PURSUE:\n\t\t// IdleScan pursuit trigger (1/10 chance, line 571)"
+    },
+    {
+      "old": "\tcase 2:\n\t\t// IdleScan aversion flee",
+      "new": "\tcase ISCAN_RUNAWAY:\n\t\t// IdleScan aversion flee"
+    },
+    {
+      "old": "\tcase 3:\n\t\t// IdleScan predator pursuit (after CombatInitiate)",
+      "new": "\tcase ISCAN_COMBAT:\n\t\t// IdleScan predator pursuit (after CombatInitiate)"
+    },
+    {
+      "old": "\tcase 4:\n\t\t// IdleScan following (early return)",
+      "new": "\tcase ISCAN_FOLLOWING:\n\t\t// IdleScan following (early return)"
+    },
+    {
+      "old": "\tcase 7:\n\t\t// IdleScan eating countdown",
+      "new": "\tcase ISCAN_SLEEP:\n\t\t// IdleScan eating countdown"
+    },
+    {
+      "old": "\tcase 0xa:\n\t\t// IdleScan idle wander",
+      "new": "\tcase ISCAN_IDLE:\n\t\t// IdleScan idle wander"
+    }
+  ]
+}
