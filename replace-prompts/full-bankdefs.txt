@@ -1,0 +1,2575 @@
+You are editing a decompiled C source file from the Ultima Online demo server (June 1998).
+
+Your task: replace ONLY magic integer literals with the corresponding enum values from enumerations.h
+where you can identify the correspondence with HIGH confidence. Do NOT change anything else —
+not logic, not comments, not indentation, not variable names, not function calls beyond replacing integer arguments.
+
+RULES:
+1. Only replace integers that are switch case values OR function/macro arguments where context
+   makes the enum clearly applicable.
+2. Do NOT replace integers in arithmetic, array sizes, bitwise ops, or if meaning is ambiguous.
+3. Do NOT add #include or type casts.
+4. Preserve EXACT indentation and formatting everywhere.
+5. Do NOT add comments explaining replacements — just make the substitution.
+
+ENUM HINTS for this file:
+
+- switch (parentType) outer → ResBankSetType: SET_TYPE_WALL=0, SET_TYPE_HOUSE=1, SET_TYPE_TREE=2, SET_TYPE_TERRAIN=3, SET_TYPE_ROOF=4, SET_TYPE_FLATROOF=5, SET_TYPE_COASTLINE=6, SET_TYPE_TRANSITION=7
+- inner switch on subtype within case 0 (wall) → WallMemberSubtype: WALL_SUB_NS=0, WALL_SUB_EW=1, WALL_SUB_N_CORNER=2, WALL_SUB_S_CORNER=7, WALL_SUB_ROOF_BIT_1=0xA, WALL_SUB_ROOF_BIT_2=0xB, WALL_SUB_UNKNOWN=0xC
+- inner switch on subtype within case 4 (roof) → RoofMemberSubtype: ROOF_SUB_PIECE_1=0 .. ROOF_SUB_UNKNOWN=0x11
+- inner switch on subtype within case 6 (coastline) → CoastlineMemberSubtype: COAST_SUB_* values
+- inner switch on subtype within case 7 (transition) → TransitionMemberSubtype: TRANS_SUB_* values
+
+Output the COMPLETE modified file verbatim (no markdown fences, no preamble, no explanation).
+If you make zero replacements, output the file unchanged.
+
+=== enumerations.h ===
+/*
+ * enumerations.h — Centralised enum definitions for the ouo UO server.
+ *
+ * DO NOT duplicate enums already defined as named types in other headers:
+ *   EntityTypeTag, EventType   — entity.h
+ *   AccountFlag                — account.h
+ *   ItemFlag                   — item.h
+ *   MobileFlag                 — mobile.h
+ *   PlayerFlag                 — player.h
+ *   TileFlag, LandTileFlag, TerrainTileFlag — terrain.h
+ *
+ * Promoted #define blocks (timer.h TIMER_EVENT_*, wombat.h WTYPE_* / STMT_*
+ * RNODE_* / WOMBAT_ARRAY_TYPE_*, resbank.h EQ_QUAL_*) are defined here as
+ * proper enums.  Once this header is adopted, those #define sequences should
+ * be removed from their respective source headers and replaced with an
+ * include of this file.
+ */
+
+#ifndef ENUMERATIONS_H_
+#define ENUMERATIONS_H_
+
+/* =========================================================================
+ * 1. CHARACTER & MOBILE
+ * ========================================================================= */
+
+/* Three primary stat indices — STR/DEX/INT.
+ * Used by CMobile_GetStat, CMobile_SetBaseStat, skill weight tables, etc. */
+enum StatIndex {
+    STAT_STR = 0, /* Strength  — controls max HP pool  */
+    STAT_DEX = 1, /* Dexterity — controls max Stamina  */
+    STAT_INT = 2, /* Intelligence — controls max Mana  */
+};
+
+/* Selects which stat-bar packet(s) CMobile_BroadcastStatUpdate sends. */
+enum StatUpdateType {
+    STATUPDATE_HP      = 0, /* HP_HEALTH packet only      */
+    STATUPDATE_MANA    = 1, /* MANA_HEALTH packet only    */
+    STATUPDATE_STAMINA = 2, /* FAT_HEALTH packet only     */
+    STATUPDATE_ALL     = 3, /* Combined HEALTH (all three bars) */
+};
+
+/* Locomotion class stored in CMobile.movementType (save tag "movetype").
+ * Controls surface-flag queries and Z-range checks.
+ * Values 1/3/5 — gaps intentional (template flag bits 0/1/2). */
+enum MovementType {
+    MOVETYPE_WALK = 1, /* Land-walking creature       */
+    MOVETYPE_SWIM = 3, /* Water-capable / amphibious  */
+    MOVETYPE_FLY  = 5, /* Flying creature             */
+};
+
+/* Passability evaluation context passed to GetLandTileFlags / surface queries.
+ * Values 0-8 — DIFFERENT from MovementType above (entity.c GetLandTileFlags). */
+enum MoveType {
+    MOVETYPE_PASS_WALK    = 0, /* Standard walk: blocked if tile lacks walkable flag */
+    MOVETYPE_PASS_RUN     = 1, /* Same passability as walk                            */
+    MOVETYPE_PASS_MOVE2   = 2, /* Same passability as walk                            */
+    MOVETYPE_PASS_GHOST   = 3, /* Blocked if tile has wet/blocking flag (inverted)    */
+    MOVETYPE_PASS_FLY     = 4, /* Same passability as ghost                           */
+    MOVETYPE_PASS_SWIM    = 5, /* Strictest: blocked if not walkable OR tile is wet   */
+    MOVETYPE_PASS_MOVE6   = 6, /* Same passability as walk/run                        */
+    MOVETYPE_PASS_BLOCKED = 7, /* Always returns 0x600 (impassable); early exit       */
+    MOVETYPE_PASS_BOAT    = 8, /* Exempts water tile ranges, then falls through walk  */
+};
+
+/* Weapon-swing phase — combat.c version (4 values, authoritative).
+ * SWING_FIRED=3 is a return value from CMobile_AdvanceSwingState only;
+ * stored swingState only ever holds 0-2. */
+enum SwingState {
+    SWING_IDLE   = 0, /* Below wind-up threshold; idle              */
+    SWING_WINDUP = 1, /* Wind-up in progress                        */
+    SWING_READY  = 2, /* Past wind-up delay; ready to fire          */
+    SWING_FIRED  = 3, /* Return-only: swing fired, state reset to 0 */
+};
+
+/* Discrete reputation tier returned by NotoValueToLevel; used for packet
+ * coloring and paperdoll title selection. */
+enum NotorietyLevel {
+    NOTO_INNOCENT = 1, /* Blue;   never attacked anyone criminal    */
+    NOTO_FRIEND   = 2, /* Green;  guild ally                        */
+    NOTO_ANIMAL   = 3, /* Grey;   neutral animal or creature        */
+    NOTO_CRIMINAL = 4, /* Grey;   recent criminal act               */
+    NOTO_ENEMY    = 5, /* Orange; guild enemy                       */
+    NOTO_MURDERER = 6, /* Red;    CMobile_IsMurderer returns true   */
+};
+
+/* 8-way compass heading stored in CMobile.direction and used in all
+ * movement functions.  Also used in wombat_exec.c CalcDirection strings. */
+enum Direction {
+    DIR_NORTH     = 0, /* Decreasing Y   */
+    DIR_NORTHEAST = 1,
+    DIR_EAST      = 2, /* Increasing X   */
+    DIR_SOUTHEAST = 3,
+    DIR_SOUTH     = 4, /* Increasing Y   */
+    DIR_SOUTHWEST = 5,
+    DIR_WEST      = 6, /* Decreasing X   */
+    DIR_NORTHWEST = 7,
+};
+
+/* Biological sex stored in CMobile.sex; selects gendered title strings
+ * and pronouns in wombat_exec.c. */
+enum MobileSex {
+    SEX_MALE   = 0, /* "Swordsman", "Armsman", he/him/his    */
+    SEX_FEMALE = 1, /* "Swordswoman", "Armswoman", she/her   */
+};
+
+/* Staff sub-rank stored in tag "counType"; selects displayed counselor title. */
+enum CounselorType {
+    COUN_SEER   = 1, /* Title "Seer"             */
+    COUN_COUNSELOR = 2, /* Title "Counselor"        */
+    COUN_SENIOR = 3, /* Title "Senior Counselor" */
+};
+
+/* Reason code for CPlayer_BusyMessage — which "you must wait" text to send. */
+enum BusyType {
+    BUSY_SKILL  = 0, /* "You must wait a few moments to use another skill." */
+    BUSY_ACTION = 1, /* "You must wait to perform another action."           */
+};
+
+/* Paperdoll title rank computed from best skill value / 100. */
+enum SkillProficiencyRank {
+    RANK_NONE        = 0,  /* 0-299 skill (values 1 and 2 also fall here) */
+    RANK_NEOPHYTE    = 3,  /* 300-399 */
+    RANK_NOVICE      = 4,  /* 400-499 */
+    RANK_APPRENTICE  = 5,  /* 500-599 */
+    RANK_JOURNEYMAN  = 6,  /* 600-699 */
+    RANK_EXPERT      = 7,  /* 700-799 */
+    RANK_ADEPT       = 8,  /* 800-899 */
+    RANK_MASTER      = 9,  /* 900-999 */
+    RANK_GRANDMASTER = 10, /* 1000    */
+};
+
+/* Index into CMobile.skills[50].  Source of truth: rundir/skills.txt
+ * (positional order).  Passed as int8_t skillId throughout skill.h API.
+ * Note: player.c title-string switch uses a different ordering for some
+ * skills (e.g. Hiding=20 in player.c vs Herding=20 here) — skills.txt wins. */
+enum SkillId {
+    SKILL_ALCHEMY       =  0, /* alchemy          */
+    SKILL_ANATOMY       =  1, /* anatomy          */
+    SKILL_ANIMAL_LORE   =  2, /* animlore         */
+    SKILL_ITEM_ID       =  3, /* appraise         */
+    SKILL_ARMS_LORE     =  4, /* armslore         */
+    SKILL_PARRYING      =  5, /* battle_defense   */
+    SKILL_BEGGING       =  6, /* begging          */
+    SKILL_BLACKSMITHY   =  7, /* blacksmithing    */
+    SKILL_BOWCRAFT      =  8, /* bowyer_and_fletcher */
+    SKILL_PEACEMAKING   =  9, /* calm             */
+    SKILL_CAMPING       = 10, /* campingsk        */
+    SKILL_CARPENTRY     = 11, /* carpentry        */
+    SKILL_CARTOGRAPHY   = 12, /* mapmaking        */
+    SKILL_COOKING       = 13, /* cooking          */
+    SKILL_DETECT_HIDDEN = 14, /* detcthid         */
+    SKILL_ENTICEMENT    = 15, /* entice           */
+    SKILL_EVAL_INT      = 16, /* evaluate         */
+    SKILL_HEALING       = 17, /* first_aid        */
+    SKILL_FISHING       = 18, /* fishing          */
+    SKILL_FORENSIC      = 19, /* forensic         */
+    SKILL_HERDING       = 20, /* herding          */
+    SKILL_HIDING        = 21, /* hidesk           */
+    SKILL_PROVOCATION   = 22, /* incite           */
+    SKILL_INSCRIPTION   = 23, /* inscribe         */
+    SKILL_LOCKPICKING   = 24, /* lockpicking      */
+    SKILL_MAGERY        = 25, /* magic            */
+    SKILL_MAGIC_RESIST  = 26, /* magic_defense    */
+    SKILL_TACTICS       = 27, /* melee_fighting   */
+    SKILL_SNOOPING      = 28, /* peek             */
+    SKILL_MUSICIANSHIP  = 29, /* play_instrument  */
+    SKILL_POISONING     = 30, /* poisonsk         */
+    SKILL_ARCHERY       = 31, /* ranged_weapon    */
+    SKILL_SPIRIT_SPEAK  = 32, /* seance           */
+    SKILL_STEALING      = 33, /* stealing         */
+    SKILL_TAILORING     = 34, /* tailoring        */
+    SKILL_ANIMAL_TAMING = 35, /* tame             */
+    SKILL_TASTE_ID      = 36, /* taste            */
+    SKILL_TINKERING     = 37, /* tinkering        */
+    SKILL_TRACKING      = 38, /* tracking         */
+    SKILL_VETERINARY    = 39, /* veterinarian     */
+    SKILL_SWORDSMANSHIP = 40, /* melee_fighting   */
+    SKILL_MACE_FIGHTING = 41, /* melee_fighting   */
+    SKILL_FENCING       = 42, /* melee_fighting   */
+    SKILL_WRESTLING     = 43, /* melee_fighting   */
+    SKILL_LUMBERJACKING = 44, /* bladed           */
+    SKILL_MINING        = 45, /* bladed           */
+    SKILL_MEDITATION    = 46, /* meditation       */
+    SKILL_STEALTH       = 47, /* stealth          */
+    SKILL_REMOVE_TRAP   = 48, /* removetrap       */
+    SKILL_COUNT         = 49, /* MAX_SKILLS=50; slot 49 unused in skills.txt */
+};
+
+/* Selects which mobile cap-stat to get/set via Script_GetMaxStat /
+ * Script_SetMaxStat in wombat_exec.c. */
+enum MaxStatId {
+    STAT_MAX_HP      = 0, /* CMobile_GetMaxHp / VT_SET_MAX_HP       */
+    STAT_MAX_STAMINA = 1, /* CMobile_GetMaxStamina / VT_SET_MAX_STAMINA */
+    STAT_MAX_MANA    = 2, /* CMobile_GetMaxMana / VT_SET_MAX_MANA   */
+};
+
+/* =========================================================================
+ * 2. COMBAT & ANIMATION
+ * ========================================================================= */
+
+/* Queued animation/sound command type in AnimSequence_Process. */
+enum AnimSeqCmdType {
+    ANIMCMD_LOC_EFFECT        = 0, /* Fixed-location EFFECT (type 2), no serial      */
+    ANIMCMD_MOB_EFFECT        = 1, /* Mobile-attached EFFECT (type 3), source serial  */
+    ANIMCMD_LIGHTNING         = 2, /* Lightning EFFECT (type 1), source serial only   */
+    ANIMCMD_MISSILE_LOC2LOC   = 3, /* Moving EFFECT (type 0), loc to loc              */
+    ANIMCMD_MISSILE_LOC2MOB   = 4, /* Moving EFFECT (type 0), loc to mob serial       */
+    ANIMCMD_MISSILE_MOB2LOC   = 5, /* Moving EFFECT (type 0), mob serial to loc       */
+    ANIMCMD_MISSILE_MOB2MOB   = 6, /* Moving EFFECT (type 0), serial to serial        */
+    ANIMCMD_ANIMATE_MOBILE    = 7, /* ANIM packet for a mobile                        */
+    ANIMCMD_SFX               = 8, /* PlaySoundAtLocation                             */
+    ANIMCMD_SFX_TO            = 9, /* SendSoundToEntity                               */
+};
+
+/* Packet 0x70 (EFFECT) sub-type — which graphical effect the client renders. */
+enum EffectType {
+    EFFECT_MISSILE   = 0, /* Moving projectile from src to dst         */
+    EFFECT_LIGHTNING = 1, /* Lightning strike on entity                */
+    EFFECT_LOC_FIXED = 2, /* Fixed effect at a location (no serial)    */
+    EFFECT_MOB_FIXED = 3, /* Fixed effect attached to a mobile (serial) */
+};
+
+/* Weapon-swing animation type — selects animId for mounted vs on-foot attackers. */
+enum SwingAnimType {
+    SWINGANIM_SLASH    = 0, /* One-handed slash;     0x0D mounted / 0x09 foot */
+    SWINGANIM_BACKHAND = 1, /* One-handed backhand;  0x0C mounted / 0x0B foot */
+    SWINGANIM_OVERHEAD = 2, /* Two-handed overhead;  0x0E mounted / 0x0A foot */
+};
+
+/* =========================================================================
+ * 3. NPC
+ * ========================================================================= */
+
+/* Action a predator/scanner takes against its chosen scan target. */
+enum NPCScanActionType {
+    SCAN_ACTION_ATTACK     = 0, /* CombatInitiate; aiState = ATTACK_TARGET        */
+    SCAN_ACTION_PACK_MERGE = 1, /* NPC_PackMerge — join pack with target NPC      */
+    SCAN_ACTION_FLEE       = 2, /* Project away from threat; aiState = PURSE_SHELTER */
+};
+
+/* Internal state numbering used by CNPC_IdleScan while it overwrites
+ * npc->aiState; translated to/from NPC_STATE_* on entry/exit. */
+enum NPCIdleScanState {
+    ISCAN_WANDER    =  0, /* Idle wander     → NPC_STATE_IDLE           */
+    ISCAN_PURSUE    =  1, /* Shelter pursuit → NPC_STATE_SEEK_SHELTER   */
+    ISCAN_RUNAWAY   =  2, /* Aversion flee   → NPC_STATE_RUNAWAY        */
+    ISCAN_COMBAT    =  3, /* Predator attack → NPC_STATE_ATTACK_TARGET  */
+    ISCAN_FOLLOWING =  4, /* Following owner → NPC_STATE_FOLLOWING      */
+    ISCAN_TALKING   =  5, /* Talking (string table only; no exit-xlate) */
+    ISCAN_LOITER    =  6, /* Loiter (string table only; no exit-xlate)  */
+    ISCAN_SLEEP     =  7, /* Sleep countdown → NPC_STATE_EAT_FOOD      */
+    ISCAN_IDLE      = 10, /* Default idle; entry-xlated from NPC_STATE_IDLE (0xA) */
+};
+
+/* State parameter to CMobile_NPC_SetAIState — selects animation and sound
+ * for the current AI activity. */
+enum NPCAnimAction {
+    NPC_ANIM_WANDER         = 1, /* Walk animation + sfxNotice              */
+    NPC_ANIM_IDLE_SOUND     = 2, /* sfxIdle only; no animation              */
+    NPC_ANIM_WANDER_VARIETY = 3, /* Randomised idle/graze/rest + sfxIdle    */
+    NPC_ANIM_COMBAT_SWING   = 4, /* Attack swing + melee miss SFX           */
+    NPC_ANIM_COMBAT_WANDER  = 5, /* Combat-walk animation + sfxNotice       */
+};
+
+/* npc->aiByte3 movement speed modifier.  Non-zero forces 80% speed.
+ * Confidence: low — semantics beyond speed effect are unknown. */
+enum NPCAIByte3Mode {
+    AIBYTE3_DEFAULT = 0, /* No speed override; falls through to aiState table */
+    AIBYTE3_MODE1   = 1, /* speedPct forced to 80                             */
+    AIBYTE3_MODE2   = 2, /* speedPct forced to 80 (likely second pursuit mode) */
+};
+
+/* Broad creature category output from classifyCreature() in wombat_exec.c. */
+enum MobTypeClass {
+    MOB_CLASS_UNKNOWN = 0, /* Default / unrecognised body type; *outDiff=4 */
+    MOB_CLASS_ANIMAL  = 1, /* Animal — OBJPICKER graphic 0x2122            */
+    MOB_CLASS_MONSTER = 2, /* Monster — OBJPICKER graphic 0x20D8           */
+    MOB_CLASS_PERSON  = 3, /* Humanoid — OBJPICKER graphic 0x2106          */
+};
+
+/* =========================================================================
+ * 4. ITEMS & CONTAINERS
+ * ========================================================================= */
+
+/* GUMP ID sent to clients to select container art/bounds for an open container.
+ * Source: CItem_GetContainerGump / CContainer_GetContainerBounds in container.c. */
+enum ContainerGumpId {
+    CGUMP_UNKNOWN_07        = 0x07, /* Bounds table only; no body type maps here   */
+    CGUMP_DEFAULT           = 0x09, /* Fallback when no body type matches          */
+    CGUMP_BACKPACK          = 0x3C, /* Backpack (body 0x09B0/0x09B2/0x0E75/0x0E79) */
+    CGUMP_LEATHERBAG        = 0x3D, /* Leather bag (body 0x0E76)                   */
+    CGUMP_GENERIC           = 0x3E, /* Barrel / small bag / keg / crate generic    */
+    CGUMP_KEG               = 0x3F, /* Keg (body 0x0E7A)                           */
+    CGUMP_UNKNOWN_40        = 0x40, /* Bounds table only; no body type maps here   */
+    CGUMP_BANKBOX           = 0x41, /* Bank box / metal chest                      */
+    CGUMP_MEDCRATE_EAST     = 0x42, /* Medium crate facing east                    */
+    CGUMP_WOODBOX_SOUTH     = 0x43, /* Wooden box facing south                     */
+    CGUMP_LARGECHEST        = 0x44, /* Wooden box / large chest                    */
+    CGUMP_SHIPHOLD          = 0x47, /* Ship hold (body 0x2AF8)                     */
+    CGUMP_ARMOIRE           = 0x48, /* Chest of drawers / armoire                  */
+    CGUMP_MEDCRATE_SOUTH    = 0x49, /* Medium crate facing south                   */
+    CGUMP_METALCHEST_SMALL  = 0x4A, /* Small metal chest                           */
+    CGUMP_METALBOX          = 0x4B, /* Metal box                                   */
+    CGUMP_SECURETRADE       = 0x4C, /* Secure trade window                         */
+    CGUMP_BOOKCASE          = 0x4D, /* Bookcase                                    */
+    CGUMP_FANCYDRESSER_A    = 0x4E, /* Fancy dresser variant A                     */
+    CGUMP_FANCYDRESSER_B    = 0x4F, /* Fancy dresser variant B                     */
+    CGUMP_WOODCHEST         = 0x51, /* Wooden chest / shelf / small crate          */
+    CGUMP_COFFIN            = 0x52, /* Coffin (body 0x1E5E)                        */
+    CGUMP_SPELLBOOK         = 0x091A, /* Game board / spellbook (body 0x0FA6)      */
+    CGUMP_SCROLLCASE        = 0x092E, /* Scroll case (body 0x0E1C/0x0FAD)          */
+};
+
+/* Caller-supplied passability context for CItem_GetSurfaceFlags_VT.
+ * Controls which tile-flag combinations count as blocking, wet, or passable. */
+enum SurfaceMoveType {
+    SMT_WALK       = 0, /* Standard player walk                                  */
+    SMT_RUN        = 1, /* Grouped with SMT_DOOR_AWARE/SMT_MOUNT                 */
+    SMT_FLY        = 2, /* Height < 0x14 overrides impassable                    */
+    SMT_CREATURE_A = 3, /* flags & 0x80 -> wet; else solid; grouped with 4       */
+    SMT_CREATURE_B = 4, /* Same as SMT_CREATURE_A                                */
+    SMT_EXTENDED   = 5, /* Solid + wet + impassable all checked; propagates 0x80 */
+    SMT_DOOR_AWARE = 6, /* Like SMT_RUN but clears blocking for doors             */
+    SMT_WATER      = 7, /* Always returns 0x200 (wet/impassable); boat hulls     */
+    SMT_MOUNT      = 8, /* Grouped with SMT_RUN and SMT_DOOR_AWARE               */
+};
+
+/* Two-bit sub-field (bits 14-15) of the VT_GET_FLAGS word; grammatical article
+ * prepended to an item's display name in CItem_GetNameString_VT. */
+enum ItemArticle {
+    ARTICLE_NONE = 0x0000, /* No article; name printed bare */
+    ARTICLE_A    = 0x4000, /* Prepend "a "                  */
+    ARTICLE_AN   = 0x8000, /* Prepend "an "                 */
+    ARTICLE_THE  = 0xC000, /* Prepend "the "                */
+};
+
+/* =========================================================================
+ * 5. WORLD & RESOURCES
+ * ========================================================================= */
+
+/* Single-character discriminator in dynamic0.mul save records.
+ * dynamic.c normalizes to lowercase (+= 0x20) before dispatch.
+ *
+ * CONFLICT NOTE: entity.h @=X comment says ETYPE_MULTI; dynamic.c 'x' case
+ * constructs CCorpse.  Similarly entity.h @=B says ETYPE_BOAT; dynamic.c 'b'
+ * constructs CBulletinBoard.  The dynamic.c switch is the runtime truth. */
+enum SaveTypeChar {
+    SAVE_ITEM       = 'd', /* CItem (implied by entity.h @=D; may use default path) */
+    SAVE_CONTAINER  = 'c', /* CContainer_Constructor                                 */
+    SAVE_WEAPON     = 'w', /* CWeapon_ConstructorFromItem                            */
+    SAVE_MOBILE     = 'm', /* CMobile_Constructor                                    */
+    SAVE_NPC        = 'n', /* CResourceMobile_Init on a CNPC                         */
+    SAVE_PLAYER     = 'p', /* CPlayer_Constructor                                    */
+    SAVE_SHOPKEEPER = 's', /* CShopkeeper_ConstructorNoArgs                          */
+    SAVE_GUARD      = 'g', /* CGuard_Constructor on a CNPC                           */
+    SAVE_CORPSE     = 'x', /* CCorpse_Constructor (conflicts with entity.h ETYPE_MULTI) */
+    SAVE_EGG        = 'e', /* CEgg_Constructor                                       */
+    SAVE_SIGNPOST   = 'z', /* CSignpost_Constructor                                  */
+    SAVE_BBOARD     = 'b', /* CBulletinBoard_Constructor (conflicts with entity.h ETYPE_BOAT) */
+};
+
+/* Decay-rate profile used by the world item-decay scanner (CWorld_InitDecay). */
+enum DecayMode {
+    DECAY_NORMAL   = 0, /* 4 buckets/tick, max age 0xFA — slow background decay    */
+    DECAY_FAST     = 1, /* 0x6D buckets/tick, max age 0x48 — aggressive cleanup    */
+    /* value 2: no case; gap suggests removed or unimplemented mode                */
+    DECAY_INSTANT  = 3, /* 0x4000 buckets/tick, max age 3 — likely debug/test mode */
+    /* default: DECAY_DISABLED — interval=0, all rates zeroed; no decay            */
+};
+
+/* NPC template classification; drives CreateEntity dispatch at spawn time. */
+enum NPCTemplateType {
+    TMPL_TYPE_UNKNOWN    = 0, /* Unclassified / fallback                          */
+    TMPL_TYPE_ITEM       = 1, /* Spawns as a static item                          */
+    TMPL_TYPE_NORMAL     = 2, /* Standard NPC mobile                              */
+    TMPL_TYPE_GUARD      = 3, /* Guard NPC (maps to ETYPE_GUARD at runtime)       */
+    TMPL_TYPE_SHOPKEEPER = 4, /* Vendor NPC (maps to ETYPE_SHOPKEEPER at runtime) */
+};
+
+/* Moral alignment of a spawned NPC; parsed from template "alignment" field. */
+enum NPCAlignment {
+    ALIGNMENT_NEUTRAL = 0,
+    ALIGNMENT_GOOD    = 1,
+    ALIGNMENT_EVIL    = 2,
+    ALIGNMENT_CHAOTIC = 3,
+};
+
+/* Top-level type of a CResBankSet; determines which subtype names are valid. */
+enum ResBankSetType {
+    SET_TYPE_WALL       = 0, /* Building wall pieces              */
+    SET_TYPE_HOUSE      = 1, /* House structure                   */
+    SET_TYPE_TREE       = 2, /* Tree / foliage                    */
+    SET_TYPE_TERRAIN    = 3, /* Ground terrain                    */
+    SET_TYPE_ROOF       = 4, /* Roof pieces                       */
+    SET_TYPE_FLATROOF   = 5, /* Flat roof                         */
+    SET_TYPE_COASTLINE  = 6, /* Water/land transition pieces      */
+    SET_TYPE_TRANSITION = 7, /* Terrain-to-terrain transition     */
+};
+
+/* Geometric role of a tile within a WALL set (CResBankSetMember.subtype). */
+enum WallMemberSubtype {
+    WALL_SUB_NS         =  0, /* North-South segment "NS(/)"       */
+    WALL_SUB_EW         =  1, /* East-West segment "EW(\\)"        */
+    WALL_SUB_N_CORNER   =  2, /* North corner                      */
+    WALL_SUB_S_CORNER   =  7, /* South corner; gap at 3-6          */
+    WALL_SUB_ROOF_BIT_1 = 0xA, /* First roof attachment bit        */
+    WALL_SUB_ROOF_BIT_2 = 0xB, /* Second roof attachment bit       */
+    WALL_SUB_UNKNOWN    = 0xC, /* Default / unrecognised           */
+};
+
+/* Geometric role of a tile within a ROOF set (CResBankSetMember.subtype). */
+enum RoofMemberSubtype {
+    ROOF_SUB_PIECE_1 =  0,
+    ROOF_SUB_PIECE_2 =  1,
+    ROOF_SUB_PIECE_3 =  2,
+    ROOF_SUB_PIECE_4 =  3,
+    ROOF_SUB_PIECE_5 =  4,
+    ROOF_SUB_PIECE_6 =  5,
+    ROOF_SUB_PIECE_7 =  6,
+    ROOF_SUB_PIECE_8 =  7,
+    ROOF_SUB_SW_JOIN =  8,
+    ROOF_SUB_NE_JOIN =  9,
+    ROOF_SUB_NW_JOIN = 0xA,
+    ROOF_SUB_SE_JOIN = 0xB,
+    ROOF_SUB_X_JOIN  = 0xC,
+    ROOF_SUB_N_T     = 0xD, /* T-junction, north */
+    ROOF_SUB_S_T     = 0xE, /* T-junction, south */
+    ROOF_SUB_W_T     = 0xF, /* T-junction, west  */
+    ROOF_SUB_E_T     = 0x10, /* T-junction, east */
+    ROOF_SUB_UNKNOWN = 0x11, /* Default / unrecognised */
+};
+
+/* Geometric role of a tile within a COASTLINE set (CResBankSetMember.subtype). */
+enum CoastlineMemberSubtype {
+    COAST_SUB_BANK_TL_BR       =  0, /* Diagonal bank, TL to BR           */
+    COAST_SUB_BANK_TR_BL       =  1, /* Diagonal bank, TR to BL           */
+    COAST_SUB_BANK_T_B         =  2, /* Straight bank, top to bottom      */
+    COAST_SUB_EDGE_TL_BANK_BR_1 = 3,
+    COAST_SUB_EDGE_TL_BANK_BR_2 = 4,
+    COAST_SUB_EDGE_TR_BANK_BL_1 = 5,
+    COAST_SUB_EDGE_TR_BANK_BL_2 = 6,
+    COAST_SUB_EDGE_BL_BANK_TR_1 = 7,
+    COAST_SUB_EDGE_BL_BANK_TR_2 = 8,
+    COAST_SUB_EDGE_BR_BANK_TL_1 = 9,
+    COAST_SUB_EDGE_BR_BANK_TL_2 = 0xA,
+    COAST_SUB_EDGE_T_BANK_B    = 0xB,
+    COAST_SUB_EDGE_L_BANK_R    = 0xC,
+    COAST_SUB_EDGE_R_BANK_L    = 0xD,
+    COAST_SUB_EDGE_B_BANK_T    = 0xE,
+    COAST_SUB_RAVINE_WIDTH     = 0xF,  /* Ravine width parameter tile      */
+    COAST_SUB_RAVINE_FLOOR     = 0x10, /* Ravine floor tile                */
+    COAST_SUB_UNKNOWN          = 0x11, /* Default / unrecognised           */
+};
+
+/* Geometric role of a tile within a TRANSITION set (CResBankSetMember.subtype). */
+enum TransitionMemberSubtype {
+    TRANS_SUB_TILE_1        =  0, /* Primary fill tile                    */
+    TRANS_SUB_TILE_2        =  1, /* Secondary fill tile                  */
+    TRANS_SUB_2_CORNER_TOP  =  2,
+    TRANS_SUB_2_CORNER_RIGHT  = 3,
+    TRANS_SUB_2_CORNER_BOTTOM = 4,
+    TRANS_SUB_2_CORNER_LEFT   = 5,
+    TRANS_SUB_1_CORNER_TOP    = 6,
+    TRANS_SUB_1_CORNER_RIGHT  = 7,
+    TRANS_SUB_1_CORNER_BOTTOM = 8,
+    TRANS_SUB_1_CORNER_LEFT   = 9,
+    TRANS_SUB_2TR_1BL  = 0xA, /* Diagonal: 2-tile TR, 1-tile BL */
+    TRANS_SUB_1TL_2BR  = 0xB, /* Diagonal: 1-tile TL, 2-tile BR */
+    TRANS_SUB_1TR_2BL  = 0xC, /* Diagonal: 1-tile TR, 2-tile BL */
+    TRANS_SUB_2TL_1BR  = 0xD, /* Diagonal: 2-tile TL, 1-tile BR */
+    TRANS_SUB_UNKNOWN  = 0xE, /* Default / unrecognised         */
+};
+
+/* Bucketed proximity into a verbal description (wombat_exec.c distTable). */
+enum DistanceRating {
+    DIST_HERE       = 0, /* "right here"             */
+    DIST_SHORT      = 1, /* "just a short way"       */
+    DIST_WAYS       = 2, /* "a ways"                 */
+    DIST_FAIR       = 3, /* "a fair distance"        */
+    DIST_LONG       = 4, /* "a long way"             */
+    DIST_QUITE_LONG = 5, /* "quite a long distance"  */
+};
+
+/* =========================================================================
+ * 6. NETWORKING & PACKETS
+ * ========================================================================= */
+
+/* Speech delivery mode in HandlePacket_SPEECH (packet 0x03). */
+enum SpeechMode {
+    SPEECH_REGULAR   = 0, /* Range 9; shares path with SYSTEM/FOCUSED */
+    SPEECH_BROADCAST = 1, /* GM only; sent to all players globally     */
+    SPEECH_EMOTE     = 2, /* Range 7; dead players cannot emote        */
+    SPEECH_SYSTEM    = 3, /* Range 9; shares path with REGULAR         */
+    SPEECH_FOCUSED   = 4, /* Range 9; shares path with REGULAR         */
+    SPEECH_SPELL     = 6, /* Spell incantation via TEXT_ENTRY 0x26     */
+    SPEECH_WHISPER   = 8, /* Range 1                                   */
+    SPEECH_YELL      = 9, /* Range 18; triggers CWorld_SpeechNotifyNearby */
+};
+
+/* Bulletin board sub-command in HandlePacket_BBOARD (packet 0x71). */
+enum BBoard_SubCmd {
+    BBOARD_REQ_POST_BODY    = 3, /* Client requests full body of a specific post   */
+    BBOARD_REQ_BOARD_SUMMARY = 4, /* Client requests board header/summary           */
+    BBOARD_POST_MESSAGE     = 5, /* Client submits new message or reply             */
+    BBOARD_REMOVE_POST      = 6, /* Client deletes a post                           */
+};
+
+/* GM world-editing sub-command in HandlePacket_GODCOMMAND (packet 0x12). */
+enum GodCmdSubType {
+    GCMD_OUTDATED       =  0, /* "Outdated form of editing"; no-op             */
+    GCMD_1              =  1, /* No-op                                         */
+    GCMD_2              =  2, /* No-op                                         */
+    GCMD_3              =  3, /* No-op                                         */
+    GCMD_CREATE_DYNAMIC =  4, /* Create dynamic CItem via CWorld_CreateItem    */
+    GCMD_DELETE_TOP     =  5, /* Delete highest item at X,Y                    */
+    GCMD_SET_HIDDEN     =  6, /* SetHiddenFlag on player                       */
+    GCMD_CREATE_NPC     =  7, /* Create NPC from template                      */
+    GCMD_8              =  8, /* No-op                                         */
+    GCMD_9              =  9, /* No-op                                         */
+    GCMD_10             = 10, /* No-op                                         */
+    GCMD_CREATE_STATIC  = 11, /* Create static entity; sets g_EditorStaticCreateFlag=1 */
+};
+
+/* Macro sub-command in HandlePacket_TEXT_ENTRY (packet 0x9A). */
+enum MacroSubCmd {
+    MACRO_STUB_07         = 0x07, /* Stub — immediate return                         */
+    MACRO_STUB_08         = 0x08, /* Stub                                            */
+    MACRO_STUB_09         = 0x09, /* Stub                                            */
+    MACRO_USE_SKILL       = 0x24, /* UseSkillByMacro: parse "skillId skillArg"        */
+    MACRO_CAST_SPELL_NAME = 0x26, /* CastSpellByName; broadcast as SPEECH_SPELL      */
+    MACRO_OPEN_SPELLBOOK  = 0x27, /* OpenSpellbookToSpell                            */
+    MACRO_OPEN_DOOR_EQUIP = 0x43, /* OpenDoor_Equipment: from equipment slots        */
+    MACRO_CAST_SPELL_ID   = 0x56, /* CastSpellByID: search spellbook/backpack        */
+    MACRO_TOGGLE_DIR_FLAG = 0x57, /* Toggle a player direction flag by index         */
+    MACRO_OPEN_DOOR_SPATIAL = 0x58, /* OpenDoor: spatial search in facing direction  */
+    MACRO_LAST_SPELL      = 0x59, /* Recast last spell via LastSpell()               */
+    MACRO_SET_COMBAT_BYTES = 0x5C, /* Write combatByte2/3/4 from sscanf "%d %d %d"  */
+    MACRO_BOW_SALUTE      = 0xC7, /* Bow (anim 0x20) or salute (0x21) if unarmed    */
+};
+
+/* TriggerEdit / GodViewQuery operations in HandlePacket_TriggerEdit (0x7E). */
+enum TriggerEditCmd {
+    TEDIT_QUERY_ENTITY   =  0, /* Serialize entity scripts + tag defs to response */
+    TEDIT_ATTACH_SCRIPT  =  1, /* Entity_AttachScript by name                     */
+    TEDIT_OP_CALL        =  2, /* Call TriggerEdit_Op545E(entity, opData)          */
+    TEDIT_SET_OBJVAR     =  4, /* Set entity ObjVar; inner dispatch on ObjVarType  */
+    TEDIT_SET_STRING_PROP =  5, /* TriggerEdit_SetStringProp(entity, opData)        */
+    TEDIT_OP_546F        =  7, /* TriggerEdit_Op546F(opData)                       */
+    TEDIT_TAG_SEARCH     =  8, /* Scan all entities for tag defs matching name/val */
+    TEDIT_SCRIPT_CALLBACK = 9, /* Script_callback(serial, 1, connIndex)            */
+    TEDIT_DELETE_ENTITIES = 10, /* Delete connIndex entities by serial list        */
+};
+
+/* Object-variable storage type in CEntity_SetObjVar and TriggerEdit wire
+ * serialisation.  Wire value 2 encodes OBJVAR_LOC (internal value 3). */
+enum ObjVarType {
+    OBJVAR_INT = 0, /* 32-bit integer                    */
+    OBJVAR_STR = 1, /* CString                           */
+    OBJVAR_LOC = 3, /* CLocation (x/y/z); wire type = 2 */
+    OBJVAR_OBJ = 4, /* Object reference (32-bit serial)  */
+};
+
+/* Sub-request type in HandlePacket_CLIENTQUERY (packet 0x34). */
+enum ClientQuerySubType {
+    CQUERY_MUSIC       = 0x02, /* Send region music for resource slot   */
+    CQUERY_RESTYPE     = 0x03, /* GM: CResourceTypeManager_SendAll      */
+    CQUERY_STATUS      = 0x04, /* Send MOBILESTAT (0x11) for target     */
+    CQUERY_SKILLS_ALL  = 0x05, /* Send full skill list                  */
+    CQUERY_SKILL_SINGLE = 0x06, /* Send single skill update             */
+    CQUERY_RES_NODE    = 0xFD, /* Send resource node data for target    */
+};
+
+/* Door tile-art orientation (8 values), obtained from tiledata layer field. */
+enum DoorFacing {
+    DOOR_FACING_0 = 0, /* Open: +y -x; Close: -y +x              */
+    DOOR_FACING_1 = 1, /* Open: +y +x; Close: -y -x              */
+    DOOR_FACING_2 = 2, /* Open: -x;    Close: +x                 */
+    DOOR_FACING_3 = 3, /* Open: -y +x; Close: +y -x              */
+    DOOR_FACING_4 = 4, /* Open: +y +x; Close: -y -x (same as 1) */
+    DOOR_FACING_5 = 5, /* Open: -y +x; Close: +y -x (same as 3) */
+    DOOR_FACING_6 = 6, /* Open: +y -x; Close: -y +x (same as 0) */
+    DOOR_FACING_7 = 7, /* Open: -y;    Close: +y                 */
+};
+
+/* =========================================================================
+ * 7. GAME SYSTEMS
+ * ========================================================================= */
+
+/* Timer event dispatch table index (TimerNode.eventType).
+ * Promoted from TIMER_EVENT_* #defines in timer.h.
+ * 21-entry table at 0x00613C18; fired by ScheduleEvent. */
+enum TimerEventType {
+    TIMER_EVENT_DELETE            =  1, /* Delete entity on expiry                  */
+    TIMER_EVENT_DECAY_CONTAINER   =  2, /* Decay container contents                 */
+    TIMER_EVENT_IDLE_DISCONNECT   =  3, /* Disconnect idle client                   */
+    TIMER_EVENT_DOOR_CLOSE        =  4, /* Auto-close door                          */
+    TIMER_EVENT_CALLBACK          =  5, /* Generic script callback                  */
+    TIMER_EVENT_AI_SCHED_DELETE   =  6, /* Delete entity after AI schedule end      */
+    TIMER_EVENT_SPEECH            =  7, /* Deliver delayed NPC speech (extraData)   */
+    TIMER_EVENT_VALUELESS_DECAY   =  8, /* Decay zero-value item                    */
+    TIMER_EVENT_ONLINE_CHECK      =  9, /* Periodic connection keep-alive check     */
+    TIMER_EVENT_NPC_TICK          = 10, /* NPC AI tick                              */
+    TIMER_EVENT_SET_STRING_PROP   = 11, /* Set a string object-variable property    */
+    TIMER_EVENT_WAR_MODE_CLEAR    = 12, /* Clear war-mode flag                      */
+    TIMER_EVENT_SET_STRING_DETACH = 13, /* Set string property then detach timer    */
+    TIMER_EVENT_UNFREEZE          = 14, /* Remove frozen status                     */
+    TIMER_EVENT_UNSQUELCH         = 15, /* Remove squelch                           */
+    TIMER_EVENT_CLR_INVULN        = 16, /* Clear invulnerability                    */
+    TIMER_EVENT_CRIMINAL          = 17, /* Criminal-flag expiry (0x11)              */
+    TIMER_EVENT_SET_CHAOS         = 18, /* Set chaos allegiance                     */
+    TIMER_EVENT_SET_ORDER         = 19, /* Set order allegiance                     */
+    TIMER_EVENT_CTRL_TIMEOUT      = 20, /* Pet/control timeout                      */
+};
+
+/* Placement qualifier for <eq> template entries.
+ * Promoted from EQ_QUAL_* #defines in resbank.h. */
+enum EquipQualifier {
+    EQ_QUAL_WEAR          = 0, /* Worn in body slot (default)             */
+    EQ_QUAL_SELFCONTAINED = 1, /* Carried loot, not worn                  */
+    EQ_QUAL_SELLABLE      = 2, /* Vendor stock container (equipment[26])  */
+    EQ_QUAL_BUYABLE       = 3, /* Vendor buy-list container (equipment[28]) */
+    /* value 4 absent in source */
+    EQ_QUAL_CONTAINED     = 5, /* First container in equipment[0..25]    */
+    EQ_QUAL_INVENT        = 6, /* Vendor offered container (equipment[27]) */
+};
+
+/* GCM orchestrator server management events (gamecentmon.c).
+ * Switched as eventType - 1. */
+enum GCMServerEventType {
+    GCM_SRV_STATUS_QUERY        = 1, /* Responds with player/NPC counts, etc.  */
+    GCM_SRV_UNKNOWN2            = 2, /* Unhandled — falls to default           */
+    GCM_SRV_SPAWN_ENABLE        = 3, /* g_SpawnEnabled = 1                     */
+    GCM_SRV_SPAWN_DISABLE       = 4, /* g_SpawnEnabled = 0                     */
+    GCM_SRV_INITIAL_SPAWN_CLEAR = 5, /* g_IsInitialSpawn = 0                   */
+    GCM_SRV_INITIAL_SPAWN_SET   = 6, /* g_IsInitialSpawn = 1                   */
+    GCM_SRV_TICK_NPCS           = 7, /* GameCentMon_TickAllNPCs()              */
+};
+
+/* GCM monitor resource/template management events (gamecentmon.c).
+ * Switched as eventType - 1.  Overlapping values have different semantics
+ * from GCMServerEventType above. */
+enum GCMMonEventType {
+    GCM_MON_BROADCAST_REGIONS  =  1, /* Stream resource-bank regions; responds 0xA */
+    GCM_MON_ENTITY_LIST        =  2, /* Build entity list; responds 0xC            */
+    GCM_MON_CLEAR_STATE        =  3, /* g_gcmState = 0                             */
+    GCM_MON_REGION_TMPL_UPDATE =  4, /* Write template counts into CResBankRegion  */
+    GCM_MON_SPAWN_PASSTHROUGH  =  5, /* Forward raw spawn-data payload             */
+    GCM_MON_ACK                =  6, /* Empty ack; responds 0xC flag=0xFFFF        */
+    GCM_MON_REBUILD_SPAWN      =  7, /* BuildSpawnEntries()                        */
+    GCM_MON_RESET_DECAY        =  8, /* GameCentMon_ResetDecay()                   */
+    GCM_MON_RELOAD_TEMPLATES   =  9, /* CTemplateManager_Shutdown() + startup()    */
+    GCM_MON_TICK_TEMPLATE      = 10, /* GameCentMon_TickTemplateChains(templateId) */
+    GCM_MON_SET_AI_TIMER       = 11, /* Writes g_npcAITimerReset from packet       */
+};
+
+/* GCM NPC/mobile action after byteTable normalization (confidence: low).
+ * Raw switchIndex range 0-17 maps to caseIndex 0-9 via 18-entry byteTable. */
+enum GCMNPCActionType {
+    GCM_NPC_BROADCAST_SUBTYPE  = 0, /* Broadcasts subtype & 0xFF; shared with 2  */
+    GCM_NPC_TELEPORT           = 1, /* Reads (x,y), hides entity, drops at loc   */
+    GCM_NPC_BROADCAST_SUBTYPE2 = 2, /* Same broadcast-all path as 0              */
+    GCM_NPC_SELECT_TARGET      = 3, /* 0xFF=DeselectTarget; else SelectTarget    */
+    GCM_NPC_BROADCAST_1        = 4, /* Sends broadcast code 1                    */
+    GCM_NPC_BROADCAST_DEATH    = 5, /* Sends broadcast codes 2 then 6            */
+    GCM_NPC_DATA_PASSTHROUGH   = 6, /* Swaps int32 endian, overrides serial      */
+    GCM_NPC_BROADCAST_7        = 7, /* Sends broadcast code 7                    */
+    GCM_NPC_BROADCAST_8        = 8, /* Sends broadcast code 8                    */
+    GCM_NPC_BROADCAST_9        = 9, /* Sends broadcast code 9                    */
+};
+
+/* =========================================================================
+ * 8. WOMBAT SCRIPTING ENGINE
+ * ========================================================================= */
+
+/* Runtime type of a Wombat script variable or expression result.
+ * Promoted from WTYPE_* #defines in wombat.h.
+ * Used as typeId, retType, subType, CListNode.typeTag, TagNode.type,
+ * EventParam.type.  Valid list node tags are 0-5; 6-7 abort the thread. */
+enum WombatType {
+    WTYPE_INT     = 0, /* sig char 'i'; integer                          */
+    WTYPE_STRING  = 1, /* sig char 's'; CString                          */
+    WTYPE_USTRING = 2, /* sig char 'q'; CUString                         */
+    WTYPE_LOC     = 3, /* sig char 'c'; CLocation (6 bytes)              */
+    WTYPE_OBJ     = 4, /* sig char 'o'; object reference (serial)        */
+    WTYPE_LIST    = 5, /* sig char 'l'; CList                            */
+    WTYPE_VOID    = 6, /* sig char 'v'; size 0; CListNode_Match aborts thread */
+    WTYPE_UNKNOWN = 7, /* sig char 'u'; size 0; wildcard in sig matching */
+    WTYPE_COUNT   = 8, /* sentinel / "not found" return from SigCharToTypeId */
+};
+
+/* Return value of ClassifyStatement; selects parse path for current token.
+ * Promoted from STMT_* #defines in wombat.h. */
+enum StatementType {
+    STMT_VAR_DECL     =  0, /* Type keyword or TK_MEMBER; byte-table jump[0] */
+    STMT_LOCAL_VAR    =  1, /* Local variable name; byte-table jump[1]        */
+    STMT_TRIGGER_VAR  =  2, /* Trigger/context variable; byte-table jump[1]   */
+    STMT_INT_LITERAL  =  3, /* T_BYTE / T_WORD / T_DWORD; jump[5]            */
+    STMT_STR_LITERAL  =  4, /* Starts with '"'; jump[5]                       */
+    STMT_USTR_LITERAL =  5, /* Starts with 'L"'; jump[5]                      */
+    STMT_BUILTIN_CALL =  6, /* Control-flow token or SM_RBRACE; jump[2]       */
+    STMT_MEMBER_VAR   =  7, /* Member variable reference; jump[3]             */
+    STMT_OPERATOR     =  8, /* Operator from g_OperatorTable; jump[5]         */
+    STMT_SEMI         =  9, /* SM_SEMI no-op; jump[5]                         */
+    STMT_GOTO         = 10, /* TK_GOTO label; jump[4]                         */
+    STMT_UNKNOWN      = 11, /* Unrecognized default                           */
+};
+
+/* What ResultNode.value points to during expression evaluation/compilation.
+ * Promoted from RNODE_* #defines in wombat.h.
+ * Types 3 and 5 are lvalues; assign handlers require one on the LHS. */
+enum ResultNodeType {
+    RNODE_HANDLER_RESULT = 0,  /* value = BuiltinHandlerEntry *                    */
+    RNODE_FUNC_REF       = 1,  /* value = script function index                    */
+    RNODE_TVAR_RVAL      = 2,  /* value = WombatVar *; trigger var rvalue          */
+    RNODE_LVAR_LVAL      = 3,  /* value = WombatVar *; local var lvalue            */
+    RNODE_LVAR_RVAL      = 4,  /* value = WombatVar *; local var rvalue            */
+    RNODE_TVAR_LVAL      = 5,  /* value = WombatVar *; trigger var lvalue          */
+    RNODE_INT_LIT        = 6,  /* value = int literal                              */
+    RNODE_STR_LIT        = 7,  /* value = CString *                                */
+    RNODE_USTR_LIT       = 8,  /* value = CUString * (also member ref)             */
+    RNODE_GOTO_LABEL     = 9,  /* value = malloc'd char * (label name)             */
+    RNODE_LOC_RESULT     = 10, /* value = packed x|y, extra = z                    */
+    RNODE_OBJ_RESULT     = 11, /* value = serial                                   */
+};
+
+/* Data type tag for a WombatArray column (row 0 of the flat buffer).
+ * Promoted from WOMBAT_ARRAY_TYPE_* #defines in wombat.h.
+ * Corresponds to the INT/STRING/USTRING subset of WombatType. */
+enum WombatArrayColType {
+    WARRAY_TYPE_INT  = 0, /* Integer column   */
+    WARRAY_TYPE_STR  = 1, /* CString column   */
+    WARRAY_TYPE_USTR = 2, /* CUString column  */
+};
+
+/* Kind of node in a compiled Wombat ResultNode stream.
+ * Drives the execution engine's per-node dispatch and size-calculation. */
+enum WombatNodeType {
+    WNODE_HANDLER_REF    =  0, /* BuiltinHandlerEntry reference; calls GetVarType  */
+    WNODE_FUNC_CALL      =  1, /* CFunction reference; calls GetFuncRetType        */
+    WNODE_TRIG_VAR_RVAL  =  2, /* Trigger-scope variable, read-only               */
+    WNODE_LOCAL_VAR_LVAL =  3, /* Local-scope variable, lvalue; flag=1             */
+    WNODE_LOCAL_VAR_RVAL =  4, /* Local-scope variable, read-only                  */
+    WNODE_TRIG_VAR_LVAL  =  5, /* Trigger-scope variable, lvalue; flag=1           */
+    WNODE_INT_LITERAL    =  6, /* Integer constant; type=WTYPE_INT                 */
+    WNODE_STRING_LITERAL =  7, /* CString constant; type=WTYPE_STRING              */
+    WNODE_USTRING_LITERAL =  8, /* CUString / member-string; type=WTYPE_USTRING   */
+    WNODE_GOTO_LABEL     =  9, /* Goto target; no runtime data (size=0)            */
+    WNODE_SEMI           = 10, /* Statement separator; size=sizeof(void*)          */
+};
+
+/* Handler-dispatch parameter-marshalling signature codes.
+ * paramTypeLookup[] and resultTypeLookup[] in wombat_exec.c are keyed by
+ * typeSig character and return these values. */
+enum WombatSigCode {
+    WSIG_LOC     = 0, /* 'c'/'C' — 6-byte location, passed as struct pointer */
+    WSIG_INT     = 1, /* 'i'/'I' — integer, passed by value                  */
+    WSIG_INT2    = 2, /* 'j'     — secondary/auxiliary integer                */
+    WSIG_LIST    = 3, /* 'l'     — CList pointer                              */
+    WSIG_OBJ     = 4, /* 'o'/'O' — object serial, by value                   */
+    WSIG_USTRING = 5, /* 'q'     — CUString pointer                          */
+    WSIG_STRING  = 6, /* 's'     — CString pointer                           */
+    WSIG_COMPLEX = 7, /* 'u'     — unresolved/polymorphic; walks param list   */
+    WSIG_SEP     = 8, /* '|'     — separator; does not consume a slot         */
+};
+
+/* Comparator selector for script list sorting (wombat_exec.c).
+ * Bit 0 of flags is the reverse flag; type = flags & ~1. */
+enum SortListType {
+    SORT_INT    = 0, /* sortList_cmpInt */
+    SORT_STRING = 2, /* sortList_cmpStr; value 2 because bit 0 is reserved */
+    SORT_OBJ    = 4, /* sortList_cmpObj */
+};
+
+/* Selects which name string to retrieve from a CResourceType definition. */
+enum ResourceNameId {
+    RESNAME_FOOD = 0, /* CResourceType_GetFoodName */
+    RESNAME_1    = 1, /* CResourceType_GetName1   */
+    RESNAME_2    = 2, /* CResourceType_GetName2   */
+    RESNAME_3    = 3, /* CResourceType_GetName3   */
+};
+
+/* Exact ABI for invoking a BuiltinHandlerEntry function pointer.
+ * Encodes: argument count, pass-by-value vs pass-by-address, and how the
+ * return value is captured.  169 entries; enables replacing the large
+ * switch in wombat_exec.c:1413-2018. */
+enum HandlerCallConv {
+    HCALL_VOID_0              =   0, /* void, 0 args                                      */
+    HCALL_RET_0               =   1, /* returns uintptr_t, 0 args                         */
+    HCALL_VOID_1V             =   2, /* void, 1 arg by value                              */
+    HCALL_VOID_2V             =   3, /* void, 2 args by value                             */
+    HCALL_VOID_1A             =   4, /* void, 1 arg by address                            */
+    HCALL_VOID_1A_1V          =   5, /* void, arg1 by addr, arg2 by value                 */
+    HCALL_VOID_1A_1V_b        =   6, /* same signature as 5 (distinct handler variant)    */
+    HCALL_VOID_1V_b           =   7, /* void, 1 arg by value (variant)                   */
+    HCALL_VOID_1V_c           =   8, /* void, 1 arg by value (variant)                   */
+    HCALL_VOID_2V_b           =   9, /* void, 2 args by value                             */
+    HCALL_VOID_2V_c           =  10, /* void, 2 args by value (variant)                  */
+    HCALL_VOID_2V_d           =  11, /* void, 2 args by value (shares case with 9)        */
+    HCALL_VOID_2V_e           =  12, /* void, 2 args by value                             */
+    HCALL_VOID_2V_f           =  13, /* void, 2 args by value                             */
+    HCALL_VOID_1A_1V_c        =  14, /* void, arg1 by addr, arg2 by value                 */
+    HCALL_VOID_2A             =  15, /* void, both args by address                        */
+    HCALL_VOID_2V_g           =  16, /* void, 2 args by value                             */
+    HCALL_VOID_7V             =  17, /* void, 7 args by value                             */
+    HCALL_VOID_6V             =  18, /* void, 6 args by value                             */
+    HCALL_VOID_1A_3V          =  19, /* void, arg1 by addr, args 2-4 by value             */
+    HCALL_RET_1V              =  20, /* returns obj, 1 arg by value                       */
+    HCALL_RET_2V              =  21, /* returns obj, 2 args by value                      */
+    /* 22 unused */
+    HCALL_RET_2V_b            =  23, /* returns obj, 2 args by value                      */
+    HCALL_RETSTR_2V           =  24, /* returns CString via temp, 2 args by value         */
+    HCALL_RETUSTR_2V          =  25, /* returns CUString via temp, 2 args by value        */
+    HCALL_RETLOC_2V           =  26, /* returns CLocation via temp, 2 args by value       */
+    HCALL_RET_2V_c            =  27, /* returns obj, 2 args by value                      */
+    HCALL_RETSTR_2V_b         =  28, /* returns CString via temp (variant)                */
+    HCALL_RETLOC_2V_b         =  29, /* returns CLocation via temp (variant)              */
+    HCALL_RET_2V_d            =  30, /* returns obj, 2 args by value                      */
+    HCALL_VOID_TYPEDPAIR_1V   =  31, /* void, arg1 by val, arg2 as (typeId, addr)         */
+    HCALL_VOID_TYPEDPAIR_2V   =  32, /* void, arg1+3 by val, arg2 as (typeId, addr)       */
+    HCALL_RET_2V_e            =  33, /* returns obj, 2 args by value                      */
+    HCALL_RET_1V_b            =  34, /* returns obj, 1 arg by value                       */
+    HCALL_RET_TYPEDPAIR       =  35, /* returns obj, arg1 by val, arg2 as (typeId, addr)  */
+    HCALL_VOID_2V_h           =  36, /* void, 2 args by value                             */
+    HCALL_VOID_2V_i           =  37, /* void, 2 args by value                             */
+    HCALL_VOID_2V_j           =  38, /* void, 2 args by value                             */
+    HCALL_RET_1V_1A           =  39, /* returns obj, arg1 by val, arg2 by addr            */
+    HCALL_RET_1V_1A_1V        =  40, /* returns obj, arg1 val, arg2 addr, arg3 val        */
+    HCALL_VOID_1V_1A_1V       =  41, /* void, arg1 val, arg2 addr, arg3 val               */
+    HCALL_VOID_1V_1A_2V       =  42, /* void, arg1 val, arg2 addr, args 3-4 val           */
+    HCALL_RET_1V_c            =  43, /* returns obj, 1 arg by value                       */
+    HCALL_RET_1V_d            =  44, /* returns obj, 1 arg by value                       */
+    HCALL_RET_2V_f            =  45, /* returns obj, 2 args by value                      */
+    HCALL_RET_3V              =  46, /* returns obj, 3 args by value                      */
+    HCALL_RET_3V_b            =  47, /* returns obj, 3 args by value                      */
+    HCALL_VOID_3V             =  48, /* void, 3 args by value                             */
+    HCALL_RET_2V_g            =  49, /* returns obj, 2 args by value                      */
+    HCALL_VOID_2V_k           =  50, /* void, 2 args by value                             */
+    HCALL_VOID_3V_b           =  51, /* void, 3 args by value                             */
+    HCALL_VOID_4V             =  52, /* void, 4 args by value                             */
+    HCALL_VOID_5V             =  53, /* void, 5 args by value                             */
+    HCALL_VOID_1V_4A          =  54, /* void, arg1 val, args 2-5 by addr                  */
+    HCALL_VOID_6V_b           =  55, /* void, 6 args by value                             */
+    HCALL_VOID_8V             =  56, /* void, 8 args by value                             */
+    HCALL_VOID_1A_2V          =  57, /* void, arg1 by addr, args 2-3 by value             */
+    HCALL_RET_1A_1V           =  58, /* returns obj, arg1 by addr, arg2 by value          */
+    HCALL_RET_1A_2V           =  59, /* returns obj, arg1 by addr, args 2-3 by value      */
+    HCALL_RET_1A_4V           =  60, /* returns obj, arg1 by addr, args 2-5 by value      */
+    HCALL_RET_1A_3V           =  61, /* returns obj, arg1 by addr, args 2-4 by value      */
+    HCALL_RET_1A_4V_b         =  62, /* returns obj, arg1 by addr, args 2-5 by value      */
+    HCALL_RET_1A_5V           =  63, /* returns obj, arg1 by addr, args 2-6 by value      */
+    HCALL_RET_1A_2V_b         =  64, /* returns obj, arg1 by addr, args 2-3 by value      */
+    HCALL_RET_1A_1V_3A_3V     =  65, /* returns obj, complex mixed addr/val, 8 params     */
+    HCALL_RET_3V_c            =  66, /* returns obj, 3 args by value                      */
+    HCALL_RET_3V_d            =  67, /* returns obj, 3 args by value                      */
+    HCALL_RET_4V              =  68, /* returns obj, 4 args by value                      */
+    HCALL_VOID_1A_1V_d        =  69, /* void, arg1 by addr, arg2 by value                 */
+    HCALL_RET_2A              =  70, /* returns obj, both args by address                 */
+    HCALL_RETLOC_2A           =  71, /* returns CLocation via temp, both args by addr     */
+    HCALL_VOID_2V_l           =  72, /* void, 2 args by value                             */
+    HCALL_VOID_2V_m           =  73, /* void, 2 args by value                             */
+    HCALL_RET_2V_h            =  74, /* returns obj, 2 args by value                      */
+    HCALL_VOID_3V_c           =  75, /* void, 3 args by value                             */
+    HCALL_VOID_3V_d           =  76, /* void, 3 args by value                             */
+    HCALL_VOID_4V_b           =  77, /* void, 4 args by value                             */
+    HCALL_RET_3V_e            =  78, /* returns obj, 3 args by value                      */
+    HCALL_RETLOC_1V           =  79, /* returns CLocation via temp, 1 arg by value        */
+    HCALL_RETLOC_1V_b         =  80, /* returns CLocation via temp, 1 arg by value (var)  */
+    HCALL_VOID_1V_e           =  81, /* void, 1 arg by value                              */
+    HCALL_VOID_2V_n           =  82, /* void, 2 args by value                             */
+    HCALL_RET_0_b             =  83, /* returns obj, 0 args                               */
+    HCALL_VOID_2V_o           =  84, /* void, 2 args by value                             */
+    HCALL_RET_1A_b            =  85, /* returns obj, arg1 by address                      */
+    HCALL_VOID_1A_b           =  86, /* void, arg1 by address                             */
+    HCALL_VOID_1V_1A_b        =  87, /* void, arg1 by val, arg2 by addr                   */
+    HCALL_VOID_1V_1A_1V_b     =  88, /* void, arg1 val, arg2 addr, arg3 val               */
+    HCALL_RET_1V_1A_2V        =  89, /* returns obj, arg1 val, arg2 addr, args 3-4 val    */
+    HCALL_VOID_1V_1A_2V_b     =  90, /* void, arg1 val, arg2 addr, args 3-4 val           */
+    HCALL_RET_3V_f            =  91, /* returns obj, 3 args by value                      */
+    HCALL_RET_4V_b            =  92, /* returns obj, 4 args by value                      */
+    HCALL_RETSTR_2A           =  93, /* returns CString via temp, both args by address    */
+    HCALL_RETSTR_1V_b         =  94, /* returns CString via temp, 1 arg by value          */
+    HCALL_RETSTR_2V_c         =  95, /* returns CString via temp, 2 args by value         */
+    HCALL_VOID_7V_b           =  96, /* void, 7 args by value                             */
+    HCALL_RET_1V_e            =  97, /* returns obj, 1 arg by value                       */
+    HCALL_RET_2V_i            =  98, /* returns obj, 2 args by value                      */
+    HCALL_VOID_2V_p           =  99, /* void, 2 args by value                             */
+    HCALL_VOID_4V_1A          = 100, /* void, args 1-4 by val, arg5 by addr               */
+    HCALL_VOID_3V_e           = 101, /* void, 3 args by value                             */
+    HCALL_VOID_3V_f           = 102, /* void, 3 args by value                             */
+    HCALL_VOID_1A_2V_b        = 103, /* void, arg1 by addr, args 2-3 by value             */
+    HCALL_VOID_5V_b           = 104, /* void, 5 args by value                             */
+    HCALL_RET_4V_c            = 105, /* returns obj, 4 args by value                      */
+    HCALL_VOID_1A_3V_b        = 106, /* void, arg1 by addr, args 2-4 by value             */
+    HCALL_VOID_2V_TYPEDPAIR   = 107, /* void, args 1-2 by val, arg3 as (typeId, addr)     */
+    HCALL_RET_2V_TYPEDPAIR    = 108, /* returns obj, args 1-2 val, arg3 (typeId, addr)    */
+    /* 109 unused */
+    HCALL_RET_1V_f            = 110, /* returns obj, 1 arg by value                       */
+    HCALL_RET_2V_j            = 111, /* returns obj, 2 args by value                      */
+    HCALL_RET_2V_k            = 112, /* returns obj, 2 args by value                      */
+    HCALL_RET_1V_1A_c         = 113, /* returns obj, arg1 by val, arg2 by addr            */
+    HCALL_VOID_2A_2V          = 114, /* void, args 1-2 by addr, args 3-4 by value         */
+    HCALL_VOID_4V_1A_b        = 115, /* void, args 1-4 val, arg5 by addr                  */
+    HCALL_VOID_4V_b2          = 116, /* void, 4 args by value                             */
+    HCALL_VOID_4V_c           = 117, /* void, 4 args by value                             */
+    HCALL_VOID_4V_d           = 118, /* void, 4 args by value                             */
+    HCALL_VOID_4V_e           = 119, /* void, 4 args by value                             */
+    HCALL_VOID_4V_f           = 120, /* void, 4 args by value                             */
+    HCALL_RET_3V_g            = 121, /* returns obj, 3 args by value                      */
+    HCALL_RETSTR_3V           = 122, /* returns CString via temp, 3 args by value         */
+    HCALL_RETUSTR_3V          = 123, /* returns CUString via temp (from CString), 3 args  */
+    HCALL_VOID_1V_1A_c        = 124, /* void, arg1 by val, arg2 by addr                   */
+    HCALL_RET_2V_l            = 125, /* returns obj, 2 args by value                      */
+    HCALL_RETSTR_1V_c         = 126, /* returns CString via temp, 1 arg by value          */
+    HCALL_VOID_3V_g           = 127, /* void, 3 args by value                             */
+    HCALL_VOID_1A_1V_e        = 128, /* void, arg1 by addr, arg2 by value                 */
+    HCALL_RET_1A_2V_c         = 129, /* returns obj, arg1 by addr, args 2-3 by value      */
+    HCALL_RET_1A_1V_b         = 130, /* returns obj, arg1 by addr, arg2 by value          */
+    HCALL_RET_1V_1A_d         = 131, /* returns obj, arg1 by val, arg2 by addr            */
+    HCALL_VOID_3V_h           = 132, /* void, 3 args by value                             */
+    HCALL_VOID_2A_4V          = 133, /* void, args 1-2 by addr, args 3-6 by value         */
+    HCALL_VOID_1A_5V          = 134, /* void, arg1 by addr, args 2-6 by value             */
+    HCALL_VOID_1V_1A_4V       = 135, /* void, arg1 val, arg2 addr, args 3-6 val           */
+    HCALL_VOID_6V_c           = 136, /* void, 6 args by value                             */
+    HCALL_VOID_4V_g           = 137, /* void, 4 args by value                             */
+    HCALL_VOID_5V_c           = 138, /* void, 5 args by value                             */
+    HCALL_VOID_8V_b           = 139, /* void, 8 args by value                             */
+    HCALL_VOID_1A_5V_b        = 140, /* void, arg1 by addr, args 2-6 by value             */
+    HCALL_RET_3V_h            = 141, /* returns obj, 3 args by value                      */
+    HCALL_RET_1A_4V_c         = 142, /* returns obj, arg1 by addr, args 2-5 by value      */
+    HCALL_RET_1A_6V           = 143, /* returns obj, arg1 by addr, args 2-7 by value      */
+    HCALL_RET_5V              = 144, /* returns obj, 5 args by value                      */
+    HCALL_RET_1A_1V_c         = 145, /* returns obj, arg1 by addr, arg2 by value          */
+    HCALL_RET_1A_2V_d         = 146, /* returns obj, arg1 by addr, args 2-3 by value      */
+    HCALL_RET_3V_i            = 147, /* returns obj, 3 args by value                      */
+    HCALL_VOID_5V_1A_3V       = 148, /* void, 9 params, arg6 by addr                      */
+    HCALL_RET_COMPLEX_11      = 149, /* returns obj, 11 params, complex mix addr/val      */
+    HCALL_RETSTR_2V_d         = 150, /* returns CString via temp, 2 args by value         */
+    HCALL_RETSTR_1V_1A        = 151, /* returns CString via temp, arg1 val, arg2 addr     */
+    HCALL_RET_1V_3A           = 152, /* returns obj, arg1 by val, args 2-4 by addr        */
+    HCALL_VOID_3V_i           = 153, /* void, 3 args by value                             */
+    HCALL_VOID_6V_d           = 154, /* void, 6 args by value                             */
+    HCALL_VOID_2V_2A_1V_1A    = 155, /* void, 6 params, mixed addr/val                   */
+    HCALL_RET_5V_b            = 156, /* returns obj, 5 args by value                      */
+    HCALL_RET_1V_2A           = 157, /* returns obj, arg1 by val, args 2-3 by addr        */
+    HCALL_RET_1V_1A_1V_1A     = 158, /* returns obj, 5 params, alternating val/addr       */
+    HCALL_VOID_4V_h           = 159, /* void, 4 args by value                             */
+    HCALL_VOID_3V_j           = 160, /* void, 3 args by value                             */
+    HCALL_VOID_3V_k           = 161, /* void, 3 args by value                             */
+    HCALL_VOID_4V_i           = 162, /* void, 4 args by value                             */
+    HCALL_RET_1V_1A_1V_b      = 163, /* returns obj, arg1 val, arg2 addr, arg3 val        */
+    HCALL_RET_1A_c            = 164, /* returns obj, arg1 by address                      */
+    HCALL_RET_1V_1A_1V_c      = 165, /* returns obj, arg1 val, arg2 addr, arg3 val        */
+    HCALL_RET_1V_1A_e         = 166, /* returns obj, arg1 by val, arg2 by addr            */
+    HCALL_VOID_4V_j           = 167, /* void, 4 args by value                             */
+    HCALL_RET_1A_3V_b         = 168, /* returns obj, arg1 by addr, args 2-4 by value      */
+    HCALL_RET_4V_d            = 169, /* returns obj, 4 args by value                      */
+};
+
+#endif /* ENUMERATIONS_H_ */
+
+
+=== bankdefs.c ===
+/*
+ * ResBank terrain-set definitions.
+ *
+ * Loads bankdefs.txt / bankdefs.mul into CResBankSet / Member /
+ * Vertex records describing tile patterns and their connectivity, and
+ * exposes the placement helpers the terrain generator and spawn
+ * pipeline use to lay them down.
+ */
+
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <strings.h>
+
+#include "bankdefs.h"
+#include "container.h"
+#include "dat.h"
+#include "gmedit.h"
+#include "io.h"
+#include "region.h"
+#include "utils.h"
+#include "vtable.h"
+#include "wombat_compile.h"
+#include "world.h"
+
+static void ResBankDistrib_CalcFillStep(void); // 0x004A0509
+
+// 0x006DA968 - Global CResBankSet linked list head.
+CResBankSet *g_ResBankSetListHead;
+
+// 0x006DA964 - Global CResBankVertex linked list head.
+CResBankVertex *g_ResBankVertexListHead;
+
+// 0x00620390 - Default spawn tile count.
+int g_ResBankSpawnDefault = 4;
+
+// 0x006DA950 - Cubic spline step parameter (binary CRT computes 1.0/16.0).
+double g_ResBankFillStep = 1.0 / 16.0;
+
+// 0x006DA95C, 0x006DA960: Line drawing state.
+int g_ResBankLineX;
+int g_ResBankLineY;
+
+/*
+ * 0x0049E9DE - CResBankVertex::GetNext
+ *
+ * Returns the next vertex in the distribution chain, wrapping to the
+ * parent entry's headVertex at the tail.
+ */
+CDistribVertex *
+CResBankVertex_GetNext(CDistribVertex *dv)
+{
+	if (dv->next != NULL)
+		return dv->next;
+	return ((CDistribEntry *)dv->parent)->headVertex;
+}
+
+/*
+ * 0x0049EA03 - ResBankSet_FindByTypeAndColor
+ *
+ * Walks the global set list to find a set matching both type and color.
+ * Returns the set pointer or NULL.
+ */
+CResBankSet *
+ResBankSet_FindByTypeAndColor(int type, int color)
+{
+	CResBankSet *set;
+
+	set = g_ResBankSetListHead;
+	while (set != NULL) {
+		if ((uint16_t)set->color == color && set->type == type)
+			return set;
+		set = set->next;
+	}
+	return NULL;
+}
+
+/*
+ * 0x0049EA48 - ResBankSet_LookupByIndex
+ *
+ * Returns the set 'index' positions back from the list tail, or NULL.
+ */
+CResBankSet *
+ResBankSet_LookupByIndex(int index)
+{
+	CResBankSet *set;
+	int i;
+
+	set = g_ResBankSetListHead;
+	while (set != NULL && set->next != NULL)
+		set = set->next;
+
+	i = 0;
+	while (i < index) {
+		if (set != NULL)
+			set = set->prev;
+		i++;
+	}
+	return set;
+}
+
+/*
+ * 0x0049EAAD - ResBankSet_LookupByName
+ *
+ * Returns the position (counted from the list tail) of the set with
+ * the given name.
+ */
+int
+ResBankSet_LookupByName(const char *name)
+{
+	CResBankSet *set;
+	int i;
+
+	set = g_ResBankSetListHead;
+	while (set != NULL && set->next != NULL)
+		set = set->next;
+
+	i = 0;
+	while (set != NULL) {
+		if (strcasecmp(set->name, name) == 0)
+			break;
+		i++;
+		set = set->prev;
+	}
+	return i;
+}
+
+/*
+ * 0x0049EB23 - CResBankSet::DumpSetInfo
+ *
+ * Loads a CResBankSet from bankdefs.txt (text) or bankdefs.mul (binary),
+ * loads its members, and inserts the set at the head of the global list.
+ */
+void
+CResBankSet_DumpSetInfo(CResBankSet *set, FILE *fp, int textMode)
+{
+	char typeBuf[128];
+	int color;
+	int hue;
+	int memberCount;
+	int i;
+	CResBankSetMember *member;
+
+	if (textMode) {
+		fscanf(fp, "\nSet      %s\nType     %s\nColor    %d\nHue      %d\n", set->name, typeBuf, &color, &hue);
+
+		for (i = 0; i < 0x80; i++) {
+			if (set->name[i] == '_')
+				set->name[i] = ' ';
+		}
+
+		set->type = 0x29A;
+
+		if (strcasecmp(typeBuf, "WALL") == 0)
+			set->type = 0;
+		else if (strcasecmp(typeBuf, "HOUSE") == 0)
+			set->type = 1;
+		else if (strcasecmp(typeBuf, "TREE") == 0)
+			set->type = 2;
+		else if (strcasecmp(typeBuf, "TERRAIN") == 0)
+			set->type = 3;
+		else if (strcasecmp(typeBuf, "ROOF") == 0)
+			set->type = 4;
+		else if (strcasecmp(typeBuf, "FLATROOF") == 0)
+			set->type = 5;
+		else if (strcasecmp(typeBuf, "COASTLINE") == 0)
+			set->type = 6;
+		else if (strcasecmp(typeBuf, "TRANSITION") == 0)
+			set->type = 7;
+
+		set->color = color;
+		set->hue = hue;
+
+		fscanf(fp, "Members  %d\n", &memberCount);
+	} else {
+		fread_ServerSide(&set->type, 4, 1, fp);
+		SwapEndian(&set->type);
+		fread_ServerSide(&set->hue, 2, 1, fp);
+		SwapEndian(&set->hue);
+		fread_ServerSide(&set->color, 2, 1, fp);
+		SwapEndian(&set->color);
+		fread_ServerSide(set->name, 1, 0x80, fp);
+		fread_ServerSide(&memberCount, 4, 1, fp);
+		SwapEndian(&memberCount);
+	}
+
+	set->memberCount = 0;
+	set->memberTail = NULL;
+
+	for (i = 0; i < memberCount; i++) {
+		member = (CResBankSetMember *)OperatorNew(sizeof(CResBankSetMember));
+		if (member != NULL)
+			CResBankSetMember_DumpInfo(member, set, fp, textMode);
+	}
+
+	set->next = g_ResBankSetListHead;
+	if (set->next != NULL)
+		set->next->prev = set;
+	set->prev = NULL;
+	g_ResBankSetListHead = set;
+}
+
+/*
+ * 0x0049EF98 - CResBankSet::ContainsMember
+ *
+ * Returns 1 if the set has a member with matching tileId and subtype.
+ */
+int
+CResBankSet_ContainsMember(CResBankSet *set, int tileId, int subtype)
+{
+	CResBankSetMember *cur;
+
+	cur = set->memberTail;
+	while (cur != NULL) {
+		if (cur->subtype == subtype && cur->tileId == tileId)
+			return 1;
+		cur = cur->prev;
+	}
+	return 0;
+}
+
+/*
+ * 0x0049EFE7 - CResBankSet::HasBodyType
+ *
+ * Returns 1 if any member with subtype in [1,3] or [5,7] has the given
+ * tile ID.
+ */
+int
+CResBankSet_HasBodyType(CResBankSet *set, int bodyType)
+{
+	CResBankSetMember *member;
+
+	member = set->memberTail;
+	while (member != NULL) {
+		if (member->subtype >= 8)
+			goto next;
+		if (member->subtype == 0)
+			goto next;
+		if (member->subtype == 4)
+			goto next;
+		if (member->tileId == bodyType)
+			return 1;
+next:
+		member = member->prev;
+	}
+	return 0;
+}
+
+/*
+ * 0x0049F044 - CResBankSet::HasTransitionType
+ *
+ * Returns 1 if any member with the given tile ID has a transition subtype
+ * (3 or 7).
+ */
+int
+CResBankSet_HasTransitionType(CResBankSet *set, int bodyType)
+{
+	CResBankSetMember *member;
+
+	member = set->memberTail;
+	while (member != NULL) {
+		if (member->tileId == bodyType) {
+			if (member->subtype == 3 || member->subtype == 7)
+				return 1;
+		}
+		member = member->prev;
+	}
+	return 0;
+}
+
+/*
+ * 0x0049F099 - CResBankSet::GetMemberIndex
+ *
+ * Returns the subtype of the member with the given tile ID, or 0.
+ */
+int
+CResBankSet_GetMemberIndex(CResBankSet *set, int bodyType)
+{
+	CResBankSetMember *member;
+
+	member = set->memberTail;
+	while (member != NULL) {
+		if (member->tileId == bodyType)
+			return member->subtype;
+		member = member->prev;
+	}
+	return 0;
+}
+
+/*
+ * 0x0049F0DE - CResBankSet::GetTypeMember
+ *
+ * Returns a random member with the given subtype, or NULL if none exist.
+ */
+CResBankSetMember *
+CResBankSet_GetTypeMember(CResBankSet *set, int subtype)
+{
+	int count;
+	CResBankSetMember *member;
+	CResBankSetMember *result;
+
+	count = 0;
+	member = set->memberTail;
+	while (member != NULL) {
+		if (member->subtype == subtype)
+			count++;
+		member = member->prev;
+	}
+
+	if (count == 0)
+		return NULL;
+
+	count = rand() % count;
+
+	result = set->memberTail;
+	while (result != NULL) {
+		if (result->subtype == subtype) {
+			if (count == 0)
+				return result;
+			count--;
+		}
+		result = result->prev;
+	}
+	return NULL;
+}
+
+/*
+ * 0x0049F17D - CResBankSetMember::DumpInfo
+ *
+ * Loads a CResBankSetMember from bankdefs.txt (text) or bankdefs.mul
+ * (binary), then appends it to the parent set's member chain.
+ */
+void
+CResBankSetMember_DumpInfo(CResBankSetMember *member, CResBankSet *parent, FILE *fp, int textMode)
+{
+	char typeBuf[128];
+	int tileId;
+	int parentType;
+	int i;
+
+	member->parent = parent;
+
+	if (textMode) {
+		fscanf(fp, "  Name   %s\n", member->name);
+
+		for (i = 0; i < 0x80; i++) {
+			if (member->name[i] == '_')
+				member->name[i] = ' ';
+		}
+
+		fscanf(fp, "    Type %s\n", typeBuf);
+
+		parentType = parent->type;
+
+		switch (parentType) {
+		case 0: // WALL
+			if (strcasecmp(typeBuf, "NS(/)") == 0)
+				member->subtype = 0;
+			else if (strcasecmp(typeBuf, "EW(\\)") == 0)
+				member->subtype = 1;
+			else if (strcasecmp(typeBuf, "N_Corner") == 0)
+				member->subtype = 2;
+			else if (strcasecmp(typeBuf, "S_Corner") == 0)
+				member->subtype = 7;
+			else if (strcasecmp(typeBuf, "Roof_Bit_1") == 0)
+				member->subtype = 0xA;
+			else if (strcasecmp(typeBuf, "Roof_Bit_2") == 0)
+				member->subtype = 0xB;
+			else
+				member->subtype = 0xC;
+			break;
+
+		case 4: // ROOF
+			if (strcasecmp(typeBuf, "Piece_1") == 0)
+				member->subtype = 0;
+			else if (strcasecmp(typeBuf, "Piece_2") == 0)
+				member->subtype = 1;
+			else if (strcasecmp(typeBuf, "Piece_3") == 0)
+				member->subtype = 2;
+			else if (strcasecmp(typeBuf, "Piece_4") == 0)
+				member->subtype = 3;
+			else if (strcasecmp(typeBuf, "Piece_5") == 0)
+				member->subtype = 4;
+			else if (strcasecmp(typeBuf, "Piece_6") == 0)
+				member->subtype = 5;
+			else if (strcasecmp(typeBuf, "Piece_7") == 0)
+				member->subtype = 6;
+			else if (strcasecmp(typeBuf, "Piece_8") == 0)
+				member->subtype = 7;
+			else if (strcasecmp(typeBuf, "SW_Join") == 0)
+				member->subtype = 8;
+			else if (strcasecmp(typeBuf, "NE_Join") == 0)
+				member->subtype = 9;
+			else if (strcasecmp(typeBuf, "NW_Join") == 0)
+				member->subtype = 0xA;
+			else if (strcasecmp(typeBuf, "SE_Join") == 0)
+				member->subtype = 0xB;
+			else if (strcasecmp(typeBuf, "X_Join") == 0)
+				member->subtype = 0xC;
+			else if (strcasecmp(typeBuf, "N_T") == 0)
+				member->subtype = 0xD;
+			else if (strcasecmp(typeBuf, "S_T") == 0)
+				member->subtype = 0xE;
+			else if (strcasecmp(typeBuf, "W_T") == 0)
+				member->subtype = 0xF;
+			else if (strcasecmp(typeBuf, "E_T") == 0)
+				member->subtype = 0x10;
+			else
+				member->subtype = 0x11;
+			break;
+
+		case 6: // COASTLINE
+			if (strcasecmp(typeBuf, "Bank_TL-BR") == 0)
+				member->subtype = 0;
+			else if (strcasecmp(typeBuf, "Bank_TR-BL") == 0)
+				member->subtype = 1;
+			else if (strcasecmp(typeBuf, "Bank_T-B") == 0)
+				member->subtype = 2;
+			else if (strcasecmp(typeBuf, "Edge_TL-Bank_BR_1") == 0)
+				member->subtype = 3;
+			else if (strcasecmp(typeBuf, "Edge_TL-Bank_BR_2") == 0)
+				member->subtype = 4;
+			else if (strcasecmp(typeBuf, "Edge_TR-Bank_BL_1") == 0)
+				member->subtype = 5;
+			else if (strcasecmp(typeBuf, "Edge_TR-Bank_BL_2") == 0)
+				member->subtype = 6;
+			else if (strcasecmp(typeBuf, "Edge_BL-Bank_TR_1") == 0)
+				member->subtype = 7;
+			else if (strcasecmp(typeBuf, "Edge_BL-Bank_TR_2") == 0)
+				member->subtype = 8;
+			else if (strcasecmp(typeBuf, "Edge_BR-Bank_TL_1") == 0)
+				member->subtype = 9;
+			else if (strcasecmp(typeBuf, "Edge_BR-Bank_TL_2") == 0)
+				member->subtype = 0xA;
+			else if (strcasecmp(typeBuf, "Edge_T-Bank_B") == 0)
+				member->subtype = 0xB;
+			else if (strcasecmp(typeBuf, "Edge_L-Bank_R") == 0)
+				member->subtype = 0xC;
+			else if (strcasecmp(typeBuf, "Edge_R-Bank_L") == 0)
+				member->subtype = 0xD;
+			else if (strcasecmp(typeBuf, "Edge_B-Bank_T") == 0)
+				member->subtype = 0xE;
+			else if (strcasecmp(typeBuf, "Ravine_Width") == 0)
+				member->subtype = 0xF;
+			else if (strcasecmp(typeBuf, "Ravine_Floor_Tile") == 0)
+				member->subtype = 0x10;
+			else
+				member->subtype = 0x11;
+			break;
+
+		case 7: // TRANSITION
+			if (strcasecmp(typeBuf, "Tile_1") == 0)
+				member->subtype = 0;
+			else if (strcasecmp(typeBuf, "Tile_2") == 0)
+				member->subtype = 1;
+			else if (strcasecmp(typeBuf, "2_Corner_Top") == 0)
+				member->subtype = 2;
+			else if (strcasecmp(typeBuf, "2_Corner_Right") == 0)
+				member->subtype = 3;
+			else if (strcasecmp(typeBuf, "2_Corner_Bottom") == 0)
+				member->subtype = 4;
+			else if (strcasecmp(typeBuf, "2_Corner_Left") == 0)
+				member->subtype = 5;
+			else if (strcasecmp(typeBuf, "1_Corner_Top") == 0)
+				member->subtype = 6;
+			else if (strcasecmp(typeBuf, "1_Corner_Right") == 0)
+				member->subtype = 7;
+			else if (strcasecmp(typeBuf, "1_Corner_Bottom") == 0)
+				member->subtype = 8;
+			else if (strcasecmp(typeBuf, "1_Corner_Left") == 0)
+				member->subtype = 9;
+			else if (strcasecmp(typeBuf, "2_TR-1_BL") == 0)
+				member->subtype = 0xA;
+			else if (strcasecmp(typeBuf, "1_TL-2_BR") == 0)
+				member->subtype = 0xB;
+			else if (strcasecmp(typeBuf, "1_TR-2_BL") == 0)
+				member->subtype = 0xC;
+			else if (strcasecmp(typeBuf, "2_TL-1_BR") == 0)
+				member->subtype = 0xD;
+			else
+				member->subtype = 0xE;
+			break;
+
+		default:
+			// Cases 1,2,3,5: no subtype parsing
+			break;
+		}
+
+		fscanf(fp, "    Tile %d\n", &tileId);
+		member->tileId = tileId;
+	} else {
+		fread_ServerSide(&member->subtype, 4, 1, fp);
+		SwapEndian(&member->subtype);
+		fread_ServerSide(&member->tileId, 4, 1, fp);
+		SwapEndian(&member->tileId);
+		fread_ServerSide(member->name, 1, 0x80, fp);
+	}
+
+	// Append to parent's member chain.
+	member->prev = parent->memberTail;
+	if (member->prev != NULL)
+		member->prev->next = member;
+	member->next = NULL;
+	parent->memberTail = member;
+	parent->memberCount++;
+}
+
+/*
+ * 0x0049FC46 - CResBankSetMember::RemoveFromSpatialList
+ *
+ * Unlinks the member from its parent's chain and decrements memberCount.
+ */
+void
+CResBankSetMember_RemoveFromSpatialList(CResBankSetMember *member)
+{
+	if (member->prev != NULL)
+		member->prev->next = member->next;
+	if (member->next != NULL) {
+		member->next->prev = member->prev;
+	} else {
+		member->parent->memberTail = member->prev;
+	}
+	member->parent->memberCount = member->parent->memberCount - 1;
+}
+
+/*
+ * 0x0049FCD4 - CResBankVertex::DumpInfo
+ *
+ * Loads a CResBankVertex from bankdefs.txt (text) or bankdefs.mul (binary)
+ * and inserts it at the head of the global vertex list.
+ */
+void
+CResBankVertex_DumpInfo(CResBankVertex *vertex, FILE *fp, int textMode)
+{
+	char nameBuf[128];
+	int parsedX, parsedY;
+	int i;
+
+	if (textMode) {
+		fscanf(fp, "\nVertex %d\n  Set  %s\n  xy   %d %d\n  nswe %d %d %d %d\n", &vertex->vertexIndex, nameBuf, &parsedX, &parsedY, &vertex->n, &vertex->s, &vertex->w,
+		        &vertex->e);
+
+		for (i = 0; i < 0x80; i++) {
+			if (nameBuf[i] == '_')
+				nameBuf[i] = ' ';
+		}
+
+		vertex->x = (int16_t)parsedX;
+		vertex->y = (int16_t)parsedY;
+		vertex->setIndex = ResBankSet_LookupByName(nameBuf);
+	} else {
+		fread_ServerSide(&vertex->x, 2, 1, fp);
+		SwapEndian(&vertex->x);
+		fread_ServerSide(&vertex->y, 2, 1, fp);
+		SwapEndian(&vertex->y);
+		fread_ServerSide(&vertex->setIndex, 4, 1, fp);
+		SwapEndian(&vertex->setIndex);
+		fread_ServerSide(&vertex->vertexIndex, 4, 1, fp);
+		SwapEndian(&vertex->vertexIndex);
+		fread_ServerSide(&vertex->n, 4, 1, fp);
+		SwapEndian(&vertex->n);
+		fread_ServerSide(&vertex->s, 4, 1, fp);
+		SwapEndian(&vertex->s);
+		fread_ServerSide(&vertex->w, 4, 1, fp);
+		SwapEndian(&vertex->w);
+		fread_ServerSide(&vertex->e, 4, 1, fp);
+		SwapEndian(&vertex->e);
+	}
+
+	vertex->listNext = g_ResBankVertexListHead;
+	if (vertex->listNext != NULL)
+		vertex->listNext->listPrev = vertex;
+	vertex->listPrev = NULL;
+	g_ResBankVertexListHead = vertex;
+}
+
+/*
+ * 0x0049FFA2 - ResBankVertex_LookupByIndex
+ *
+ * Returns the vertex with the given vertexIndex, or NULL.
+ */
+CResBankVertex *
+ResBankVertex_LookupByIndex(int vertexIndex)
+{
+	CResBankVertex *vertex;
+
+	vertex = g_ResBankVertexListHead;
+	while (vertex != NULL) {
+		if (vertex->vertexIndex == vertexIndex)
+			return vertex;
+		vertex = vertex->listNext;
+	}
+	return NULL;
+}
+
+/*
+ * 0x0049FFD7 - CResBankVertex::ValidateConnections
+ *
+ * Returns 1 if every NSWE neighbor points back with matching coordinates.
+ */
+int
+CResBankVertex_ValidateConnections(CResBankVertex *vertex)
+{
+	CResBankVertex *found;
+	CResBankSet *set;
+
+	set = ResBankSet_LookupByIndex(vertex->setIndex);
+	if (set == NULL)
+		return 0;
+
+	found = ResBankVertex_LookupByIndex(vertex->n);
+	if (found != NULL) {
+		if (found->s != vertex->vertexIndex)
+			return 0;
+		if ((uint16_t)found->x != (uint16_t)vertex->x)
+			return 0;
+		if ((uint16_t)found->y >= (uint16_t)vertex->y)
+			return 0;
+	}
+
+	found = ResBankVertex_LookupByIndex(vertex->s);
+	if (found != NULL) {
+		if (found->n != vertex->vertexIndex)
+			return 0;
+		if ((uint16_t)found->x != (uint16_t)vertex->x)
+			return 0;
+		if ((uint16_t)found->y <= (uint16_t)vertex->y)
+			return 0;
+	}
+
+	found = ResBankVertex_LookupByIndex(vertex->w);
+	if (found != NULL) {
+		if (found->e != vertex->vertexIndex)
+			return 0;
+		if ((uint16_t)found->y != (uint16_t)vertex->y)
+			return 0;
+		if ((uint16_t)found->x >= (uint16_t)vertex->x)
+			return 0;
+	}
+
+	found = ResBankVertex_LookupByIndex(vertex->e);
+	if (found != NULL) {
+		if (found->w != vertex->vertexIndex)
+			return 0;
+		if ((uint16_t)found->y != (uint16_t)vertex->y)
+			return 0;
+		if ((uint16_t)found->x <= (uint16_t)vertex->x)
+			return 0;
+	}
+
+	return 1;
+}
+
+/*
+ * 0x004A0159 - CResBankVertex::LinkConnections
+ *
+ * Sets up bidirectional NSWE links to the vertex's neighbors.
+ */
+void
+CResBankVertex_LinkConnections(CResBankVertex *vertex)
+{
+	CResBankVertex *found;
+
+	found = ResBankVertex_LookupByIndex(vertex->n);
+	if (found != NULL)
+		found->s = vertex->vertexIndex;
+
+	found = ResBankVertex_LookupByIndex(vertex->s);
+	if (found != NULL)
+		found->n = vertex->vertexIndex;
+
+	found = ResBankVertex_LookupByIndex(vertex->w);
+	if (found != NULL)
+		found->e = vertex->vertexIndex;
+
+	found = ResBankVertex_LookupByIndex(vertex->e);
+	if (found != NULL)
+		found->w = vertex->vertexIndex;
+}
+
+/*
+ * 0x004A01F6 - ResBankDistrib_MarkBlock
+ *
+ * Marks every block within g_ResBankSpawnDefault of (x,y): sets flags
+ * 0x60 on the cell, and for cells inside the circular radius calls
+ * SetTerrainTile with elevation -666.
+ *
+ * Note: the binary passes vertex (arg 2) instead of mode (arg 1) as the
+ * first argument to SetTerrainTile - apparent bug in UoDemo.exe.
+ * Preserved here.
+ */
+void
+ResBankDistrib_MarkBlock(int mode, CEntity *entity, int x, int y)
+{
+	int dx, dy;
+	int blockIdx;
+	int distSq;
+	USED(mode);
+
+	for (dx = -g_ResBankSpawnDefault; dx <= g_ResBankSpawnDefault; dx++) {
+		for (dy = -g_ResBankSpawnDefault; dy <= g_ResBankSpawnDefault; dy++) {
+			if (!CBlockManager_IsValidCoord(&g_SpatialGrid, dx + x, dy + y))
+				continue;
+
+			blockIdx = CBlockManager_GetBlockIndex(&g_SpatialGrid, dx + x, dy + y, 0);
+			g_SpatialGrid.cells[blockIdx].flags111 |= 0x60;
+
+			distSq = dx * dx + dy * dy;
+			if (sqrt((double)distSq) >= (double)g_ResBankSpawnDefault)
+				continue;
+
+			SetTerrainTile((intptr_t)entity, dx + x, dy + y, (int)0xFFFFFD66, -15);
+		}
+	}
+}
+
+/*
+ * 0x004A030F - ResBankDistrib_SetStartPoint
+ *
+ * Stores the entity-relative (x,y) starting point for line drawing
+ * into g_ResBankLineX/Y.
+ */
+void
+ResBankDistrib_SetStartPoint(int mode, CEntity *entity, double x, double y)
+{
+	USED(mode);
+	g_ResBankLineX = (int)x + (int)entity->location.x;
+	g_ResBankLineY = (int)y + (int)entity->location.y;
+}
+
+/*
+ * 0x004A0340 - ResBankDistrib_DrawLine
+ *
+ * Draws a line from g_ResBankLineX/Y to the new (x,y), calling MarkBlock
+ * at each step, then updates g_ResBankLineX/Y to the endpoint.
+ */
+void
+ResBankDistrib_DrawLine(int mode, CEntity *entity, double x, double y)
+{
+	int newX, newY;
+	int absDx, absDy;
+	int stepX, stepY;
+	int curX, curY;
+	float curYf, curXf;
+	float slopeYperX, slopeXperY;
+	int diffY, diffX;
+	int i;
+
+	newX = (int)x + (int)entity->location.x;
+	newY = (int)y + (int)entity->location.y;
+
+	absDx = abs(newX - g_ResBankLineX);
+	absDy = abs(newY - g_ResBankLineY);
+
+	if (absDx == 0 && absDy == 0) {
+		ResBankDistrib_MarkBlock(mode, entity, newX, newY);
+		goto done;
+	}
+
+	if (absDx >= absDy) {
+		curYf = (float)g_ResBankLineY;
+		curX = g_ResBankLineX;
+		stepX = (newX - g_ResBankLineX <= 0) ? -1 : 1;
+		diffY = newY - g_ResBankLineY;
+		slopeYperX = (float)diffY / (float)absDx;
+
+		for (i = 0; i < absDx; i++) {
+			ResBankDistrib_MarkBlock(mode, entity, curX, (int)curYf);
+			curX += stepX;
+			curYf += slopeYperX;
+		}
+	} else {
+		curXf = (float)g_ResBankLineX;
+		curY = g_ResBankLineY;
+		stepY = (newY - g_ResBankLineY <= 0) ? -1 : 1;
+		diffX = newX - g_ResBankLineX;
+		slopeXperY = (float)diffX / (float)absDy;
+
+		for (i = 0; i < absDy; i++) {
+			ResBankDistrib_MarkBlock(mode, entity, (int)curXf, curY);
+			curXf += slopeXperY;
+			curY += stepY;
+		}
+	}
+
+done:
+	g_ResBankLineX = newX;
+	g_ResBankLineY = newY;
+}
+
+/*
+ * 0x004A0509 - ResBankDistrib_CalcFillStep
+ *
+ * Stores 1/16 into g_ResBankFillStep.
+ */
+static __attribute__((unused)) void
+ResBankDistrib_CalcFillStep(void)
+{
+	g_ResBankFillStep = 1.0 / 16.0;
+}
+
+/*
+ * 0x004A0520 - ResBankDistrib_FillQuad
+ *
+ * Evaluates a cubic B-spline through 4 control points and fills the
+ * curve by calling DrawLine at 16 steps.
+ */
+void
+ResBankDistrib_FillQuad(int mode, CEntity *entity, double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4)
+{
+	double midX1, slopeX1, midX2, slopeX2;
+	double midY1, slopeY1, midY2, slopeY2;
+	double t;
+	double evalX, evalY;
+	int i;
+
+	midX1 = (4.0 * x2 + x1 + x3) / 6.0;
+	slopeX1 = (x3 - x1) / 2.0;
+	midY1 = (4.0 * y2 + y1 + y3) / 6.0;
+	slopeY1 = (y3 - y1) / 2.0;
+	midX2 = (x1 - 2.0 * x2 + x3) / 2.0;
+	slopeX2 = (x4 - x1 + (x2 - x3) * 3.0) / 6.0;
+	midY2 = (y1 - 2.0 * y2 + y3) / 2.0;
+	slopeY2 = (y4 - y1 + (y2 - y3) * 3.0) / 6.0;
+
+	t = g_ResBankFillStep;
+
+	ResBankDistrib_SetStartPoint(mode, entity, midX1, midY1);
+
+	for (i = 0; i < 15; i++) {
+		evalX = ((slopeX2 * t + midX2) * t + slopeX1) * t + midX1;
+		evalY = ((slopeY2 * t + midY2) * t + slopeY1) * t + midY1;
+		ResBankDistrib_DrawLine(mode, entity, evalX, evalY);
+		t += g_ResBankFillStep;
+	}
+
+	// Final step after loop.
+	evalX = ((slopeX2 * t + midX2) * t + slopeX1) * t + midX1;
+	evalY = ((slopeY2 * t + midY2) * t + slopeY1) * t + midY1;
+	ResBankDistrib_DrawLine(mode, entity, evalX, evalY);
+}
+
+/*
+ * 0x004A06D9 - CResBankManager::ProcessEntry
+ *
+ * Processes one distrib entry: walks the vertex chain as a polygon fill,
+ * line, or curve, then scans spatial grid blocks to replace tiles whose
+ * Z-quad matches a g_TerrainRules entry with the set's tile.
+ */
+void
+CResBankManager_ProcessEntry(CDistribEntry *entry, CEntity *entity)
+{
+	int flag = entry->flag;
+	int count = entry->count;
+	CDistribVertex *vertex = entry->headVertex;
+	CResBankSet *set;
+	CResBankSetMember *member;
+	int tileTable[17];
+	int i;
+	int blockX, blockY;
+	int x, y;
+	int *zQuad;
+	CDistribVertex *v2, *v3, *v4;
+
+	set = ResBankSet_LookupByIndex(vertex->setIndex);
+	if (set == NULL)
+		return;
+
+	member = CResBankSet_GetTypeMember(set, 0xF);
+	if (member != NULL)
+		g_ResBankSpawnDefault = member->tileId;
+	else
+		g_ResBankSpawnDefault = 4;
+
+	if (flag != 0) {
+		for (i = 0; i < count; i++) {
+			v2 = CResBankVertex_GetNext(vertex);
+			v3 = CResBankVertex_GetNext(v2);
+			v4 = CResBankVertex_GetNext(v3);
+			ResBankDistrib_FillQuad(vertex->setIndex, entity, vertex->x, vertex->y, v2->x, v2->y, v3->x, v3->y, v4->x, v4->y);
+			vertex = vertex->next;
+		}
+	} else if (count < 4) {
+		ResBankDistrib_SetStartPoint(vertex->setIndex, entity, vertex->x, vertex->y);
+		vertex = vertex->next;
+		while (vertex != NULL) {
+			ResBankDistrib_DrawLine(vertex->setIndex, entity, vertex->x, vertex->y);
+			vertex = vertex->next;
+		}
+	} else {
+		ResBankDistrib_SetStartPoint(vertex->setIndex, entity, vertex->x, vertex->y);
+
+		v2 = vertex->next;
+		v3 = v2->next;
+		double midX = (v2->x * 4.0 + vertex->x + v3->x) / 6.0;
+		double midY = (vertex->y + v2->y * 4.0 + v3->y) / 6.0;
+		ResBankDistrib_DrawLine(vertex->setIndex, entity, midX, midY);
+
+		while (v3->next != NULL) {
+			v4 = v3->next;
+			ResBankDistrib_FillQuad(vertex->setIndex, entity, vertex->x, vertex->y, v2->x, v2->y, v3->x, v3->y, v4->x, v4->y);
+			vertex = vertex->next;
+			v2 = vertex->next;
+			v3 = v2->next;
+		}
+
+		v2 = vertex->next;
+		v3 = v2->next;
+		ResBankDistrib_DrawLine(vertex->setIndex, entity, v3->x, v3->y);
+	}
+
+	for (i = 0; i < 0x11; i++) {
+		member = CResBankSet_GetTypeMember(set, i);
+		if (member != NULL)
+			tileTable[i] = member->tileId;
+		else
+			tileTable[i] = 0;
+	}
+
+	for (i = 0; i < g_SpatialGrid.totalBlocks; i++) {
+		if (!(g_SpatialGrid.cells[i].flags111 & 0x20))
+			continue;
+		g_SpatialGrid.cells[i].flags111 &= ~0x20;
+
+		CBlockManager_GetBlockOrigin(&g_SpatialGrid, i, &blockX, &blockY);
+
+		for (y = blockY; y < blockY + 8; y++) {
+			for (x = blockX; x < blockX + 8; x++) {
+				zQuad = CTerrainManager_GetLandZQuad(x, y);
+
+				int j = 0;
+				while (g_TerrainRules[j].setIndex != -1) {
+					if (zQuad[0] == g_TerrainRules[j].z0 && zQuad[1] == g_TerrainRules[j].z1 && zQuad[2] == g_TerrainRules[j].z2 &&
+					        zQuad[3] == g_TerrainRules[j].z3) {
+						if ((rand() & 3) != 0)
+							SetTerrainTile((intptr_t)entity, x, y, tileTable[g_TerrainRules[j].setIndex - 1], -666);
+						else
+							SetTerrainTile((intptr_t)entity, x, y, tileTable[g_TerrainRules[j].altSetIndex - 1], -666);
+					}
+					j++;
+				}
+			}
+		}
+	}
+}
+
+/*
+ * 0x004A0FAB - ResBankDistrib_PlaceStatic
+ *
+ * Creates a static entity at (x,y) with the given tileId and hue at the
+ * cell's Z, then drops it at feet via vtable[0x04].
+ */
+void
+ResBankDistrib_PlaceStatic(int tileId, int x, int y, int hue)
+{
+	CItem *item;
+	int blockIdx;
+	int8_t cellZ;
+
+	if (!CBlockManager_IsValidCoord(&g_SpatialGrid, x, y))
+		return;
+
+	item = (CItem *)CreateStaticEntity();
+	CEntity_SetBodyType(item, (uint16_t)tileId);
+	item->resourceEntity.entity.location.x = (int16_t)x;
+	item->resourceEntity.entity.location.y = (int16_t)y;
+
+	blockIdx = CBlockManager_GetBlockIndex(&g_SpatialGrid, x, y, 0);
+	cellZ = g_MapBlocks[blockIdx].cells[(y & 7) * 8 + (x & 7)].z;
+	item->resourceEntity.entity.location.z = (int16_t)cellZ;
+
+	item->resourceEntity.entity.color = (uint16_t)hue;
+
+	((void (*)(void *, void *))VT_FN(item, VT_DROP_AT_FEET))(item, &item->resourceEntity.entity.location);
+}
+
+/*
+ * 0x004A105E - ResBankDistrib_PlaceStaticNPC
+ *
+ * Like PlaceStatic, but places the entity at cell Z plus heightOff.
+ */
+void
+ResBankDistrib_PlaceStaticNPC(int tileId, int x, int y, int hue, int heightOff)
+{
+	CItem *item;
+	int blockIdx;
+	int8_t cellZ;
+
+	if (!CBlockManager_IsValidCoord(&g_SpatialGrid, x, y))
+		return;
+
+	item = (CItem *)CreateStaticEntity();
+	CEntity_SetBodyType(item, (uint16_t)tileId);
+	item->resourceEntity.entity.location.x = (int16_t)x;
+	item->resourceEntity.entity.location.y = (int16_t)y;
+
+	blockIdx = CBlockManager_GetBlockIndex(&g_SpatialGrid, x, y, 0);
+	cellZ = g_MapBlocks[blockIdx].cells[(y & 7) * 8 + (x & 7)].z;
+	item->resourceEntity.entity.location.z = (int16_t)(heightOff + cellZ);
+
+	item->resourceEntity.entity.color = (uint16_t)hue;
+
+	((void (*)(void *, void *))VT_FN(item, VT_DROP_AT_FEET))(item, &item->resourceEntity.entity.location);
+}
+
+/*
+ * 0x004A1115 - ResBankDistrib_ScanBorderX
+ *
+ * Places member-0 tiles along the X border between two vertices.
+ */
+void
+ResBankDistrib_ScanBorderX(CResBankVertex *lower, CResBankVertex *upper, int xOff, int yOff)
+{
+	CResBankSet *set;
+	CResBankSetMember *member;
+	int i;
+
+	set = ResBankSet_LookupByIndex(lower->setIndex);
+	if (set == NULL)
+		abort();
+
+	member = CResBankSet_GetTypeMember(set, 0);
+	if (member == NULL)
+		abort();
+
+	for (i = (uint16_t)lower->y + 1; i < (int)(uint16_t)upper->y; i++) {
+		ResBankDistrib_PlaceStatic(member->tileId, xOff + (uint16_t)lower->x, yOff + i, (uint16_t)set->hue);
+	}
+}
+
+/*
+ * 0x004A11B6 - ResBankDistrib_ScanBorderY
+ *
+ * Places member-1 tiles along the Y border between two vertices.
+ */
+void
+ResBankDistrib_ScanBorderY(CResBankVertex *lower, CResBankVertex *upper, int xOff, int yOff)
+{
+	CResBankSet *set;
+	CResBankSetMember *member;
+	int i;
+
+	set = ResBankSet_LookupByIndex(lower->setIndex);
+	if (set == NULL)
+		abort();
+
+	member = CResBankSet_GetTypeMember(set, 1);
+	if (member == NULL)
+		abort();
+
+	for (i = (uint16_t)lower->x + 1; i < (int)(uint16_t)upper->x; i++) {
+		ResBankDistrib_PlaceStatic(member->tileId, xOff + i, yOff + (uint16_t)lower->y, (uint16_t)set->hue);
+	}
+}
+
+/*
+ * 0x004A1256 - ResBankDistrib_ScanTransition
+ *
+ * Places a transition tile at the vertex, selecting the member subtype
+ * from the vertex's NWS connectivity pattern.
+ */
+void
+ResBankDistrib_ScanTransition(CResBankVertex *vertex, int xOff, int yOff)
+{
+	CResBankSet *set;
+	CResBankSetMember *member;
+
+	set = ResBankSet_LookupByIndex(vertex->setIndex);
+	if (set == NULL)
+		abort();
+
+	if (ResBankVertex_LookupByIndex(vertex->n) == NULL && ResBankVertex_LookupByIndex(vertex->w) == NULL) {
+		member = CResBankSet_GetTypeMember(set, 2);
+		if (member == NULL)
+			abort();
+	} else if (ResBankVertex_LookupByIndex(vertex->n) != NULL && ResBankVertex_LookupByIndex(vertex->w) != NULL) {
+		member = CResBankSet_GetTypeMember(set, 7);
+		if (member == NULL)
+			abort();
+	} else if (ResBankVertex_LookupByIndex(vertex->w) != NULL && ResBankVertex_LookupByIndex(vertex->s) != NULL) {
+		member = CResBankSet_GetTypeMember(set, 1);
+		if (member == NULL)
+			abort();
+	} else {
+		if (ResBankVertex_LookupByIndex(vertex->n) != NULL || ResBankVertex_LookupByIndex(vertex->s) != NULL) {
+			member = CResBankSet_GetTypeMember(set, 0);
+			if (member == NULL)
+				abort();
+		} else {
+			member = CResBankSet_GetTypeMember(set, 1);
+			if (member == NULL)
+				abort();
+		}
+	}
+
+	ResBankDistrib_PlaceStatic(member->tileId, xOff + (uint16_t)vertex->x, yOff + (uint16_t)vertex->y, (uint16_t)set->hue);
+}
+
+/*
+ * 0x004A13EF - ResBankManager_ScanNPCsForPlacementX
+ *
+ * Finds the X-axis vertex pair overlapping (lower, upper) and places
+ * wall and roof tiles (members 0xA, 1, 2, 3) across the span.
+ */
+void
+ResBankManager_ScanNPCsForPlacementX(CResBankVertex *lower, CResBankVertex *upper, int xOff, int yOff)
+{
+	CResBankVertex *vertex;
+	CResBankVertex *found;
+	CResBankSet *set;
+	CResBankSet *vertexSet;
+	CResBankSetMember *member0;
+	CResBankSetMember *memberA;
+	CResBankSetMember *member1;
+	CResBankSetMember *member2;
+	CResBankSetMember *member3;
+	int baseHeight;
+	int span;
+	int i, j, k;
+
+	found = NULL;
+
+	vertex = g_ResBankVertexListHead;
+	while (vertex != NULL) {
+		set = ResBankSet_LookupByIndex(vertex->setIndex);
+		if (set != NULL && set->type == 0) {
+			if ((uint16_t)vertex->y == (uint16_t)upper->y) {
+				found = ResBankVertex_LookupByIndex(vertex->e);
+				if (found != NULL) {
+					if ((uint16_t)vertex->x < (uint16_t)upper->x && (uint16_t)found->x > (uint16_t)upper->x)
+						break;
+				}
+			}
+		}
+		vertex = vertex->listNext;
+	}
+
+	if (vertex == NULL) {
+		vertex = g_ResBankVertexListHead;
+		while (vertex != NULL) {
+			set = ResBankSet_LookupByIndex(vertex->setIndex);
+			if (set != NULL && set->type == 0) {
+				if ((uint16_t)vertex->y == (uint16_t)lower->y) {
+					found = ResBankVertex_LookupByIndex(vertex->e);
+					if (found != NULL) {
+						if ((uint16_t)vertex->x < (uint16_t)lower->x && (uint16_t)found->x > (uint16_t)lower->x)
+							break;
+					}
+				}
+			}
+			vertex = vertex->listNext;
+		}
+	}
+
+	if (vertex == NULL)
+		return;
+
+	set = ResBankSet_LookupByIndex(vertex->setIndex);
+	if (set == NULL)
+		abort();
+	member0 = CResBankSet_GetTypeMember(set, 0);
+	if (member0 == NULL)
+		abort();
+
+	baseHeight = g_ItemTileData[member0->tileId].quantity;
+	span = (uint16_t)found->x - (uint16_t)vertex->x + 1;
+
+	vertexSet = ResBankSet_LookupByIndex(vertex->setIndex);
+	memberA = CResBankSet_GetTypeMember(vertexSet, 0xA);
+
+	set = ResBankSet_LookupByIndex(upper->setIndex);
+	member1 = CResBankSet_GetTypeMember(set, 1);
+	member2 = CResBankSet_GetTypeMember(set, 2);
+	member3 = CResBankSet_GetTypeMember(set, 3);
+
+	for (i = 0; i < span / 2; i++) {
+		for (j = 0; j < i; j++) {
+			if (memberA == NULL)
+				abort();
+			ResBankDistrib_PlaceStaticNPC(memberA->tileId, xOff + (uint16_t)found->x - i, yOff + (uint16_t)upper->y, (uint16_t)vertexSet->hue, j * 3 + baseHeight);
+			ResBankDistrib_PlaceStaticNPC(memberA->tileId, xOff + (uint16_t)vertex->x + i, yOff + (uint16_t)upper->y, (uint16_t)vertexSet->hue, j * 3 + baseHeight);
+		}
+		for (k = (uint16_t)lower->y + 1; k < (int)(uint16_t)upper->y + 2; k++) {
+			if (member1 == NULL)
+				abort();
+			if (member2 == NULL)
+				abort();
+			ResBankDistrib_PlaceStaticNPC(member1->tileId, xOff + (uint16_t)found->x + 1 - i, yOff + k, (uint16_t)set->hue, i * 3 + baseHeight);
+			ResBankDistrib_PlaceStaticNPC(member2->tileId, xOff + (uint16_t)vertex->x + i + 1, yOff + k, (uint16_t)set->hue, i * 3 + baseHeight);
+		}
+	}
+
+	if (span & 1) {
+		for (i = 0; i < span / 2; i++) {
+			if (memberA == NULL)
+				abort();
+			ResBankDistrib_PlaceStaticNPC(
+			        memberA->tileId, xOff + (uint16_t)found->x - span / 2, yOff + (uint16_t)upper->y, (uint16_t)vertexSet->hue, i * 3 + baseHeight);
+		}
+		for (k = (uint16_t)lower->y + 1; k < (int)(uint16_t)upper->y + 2; k++) {
+			if (member3 == NULL)
+				abort();
+			ResBankDistrib_PlaceStaticNPC(member3->tileId, xOff + (uint16_t)vertex->x + span / 2 + 1, yOff + k, (uint16_t)set->hue, (span / 2) * 3 + baseHeight);
+		}
+	}
+}
+
+/*
+ * 0x004A18D5 - ResBankManager_ScanNPCsForPlacementY
+ *
+ * Y-axis complement of ScanNPCsForPlacementX using member indices
+ * 0xB, 5, 6, 7.
+ */
+void
+ResBankManager_ScanNPCsForPlacementY(CResBankVertex *lower, CResBankVertex *upper, int xOff, int yOff)
+{
+	CResBankVertex *vertex;
+	CResBankVertex *found;
+	CResBankSet *set;
+	CResBankSet *vertexSet;
+	CResBankSetMember *member0;
+	CResBankSetMember *memberB;
+	CResBankSetMember *member5;
+	CResBankSetMember *member6;
+	CResBankSetMember *member7;
+	int baseHeight;
+	int span;
+	int i, j, k;
+
+	found = NULL;
+
+	vertex = g_ResBankVertexListHead;
+	while (vertex != NULL) {
+		set = ResBankSet_LookupByIndex(vertex->setIndex);
+		if (set != NULL && set->type == 0) {
+			if ((uint16_t)vertex->x == (uint16_t)upper->x) {
+				found = ResBankVertex_LookupByIndex(vertex->s);
+				if (found != NULL) {
+					if ((uint16_t)vertex->y < (uint16_t)upper->y && (uint16_t)found->y > (uint16_t)upper->y)
+						break;
+				}
+			}
+		}
+		vertex = vertex->listNext;
+	}
+
+	if (vertex == NULL) {
+		vertex = g_ResBankVertexListHead;
+		while (vertex != NULL) {
+			set = ResBankSet_LookupByIndex(vertex->setIndex);
+			if (set != NULL && set->type == 0) {
+				if ((uint16_t)vertex->x == (uint16_t)lower->x) {
+					found = ResBankVertex_LookupByIndex(vertex->s);
+					if (found != NULL) {
+						if ((uint16_t)vertex->y < (uint16_t)lower->y && (uint16_t)found->y > (uint16_t)lower->y)
+							break;
+					}
+				}
+			}
+			vertex = vertex->listNext;
+		}
+	}
+
+	if (vertex == NULL)
+		return;
+
+	set = ResBankSet_LookupByIndex(vertex->setIndex);
+	if (set == NULL)
+		abort();
+	member0 = CResBankSet_GetTypeMember(set, 0);
+	if (member0 == NULL)
+		abort();
+
+	baseHeight = g_ItemTileData[member0->tileId].quantity;
+	span = (uint16_t)found->y - (uint16_t)vertex->y + 1;
+
+	vertexSet = ResBankSet_LookupByIndex(vertex->setIndex);
+	memberB = CResBankSet_GetTypeMember(vertexSet, 0xB);
+
+	set = ResBankSet_LookupByIndex(upper->setIndex);
+	member5 = CResBankSet_GetTypeMember(set, 5);
+	member6 = CResBankSet_GetTypeMember(set, 6);
+	member7 = CResBankSet_GetTypeMember(set, 7);
+
+	for (i = 0; i < span / 2; i++) {
+		for (j = 0; j < i; j++) {
+			if (memberB == NULL)
+				abort();
+			ResBankDistrib_PlaceStaticNPC(memberB->tileId, xOff + (uint16_t)upper->x, yOff + (uint16_t)found->y - i, (uint16_t)vertexSet->hue, j * 3 + baseHeight);
+			ResBankDistrib_PlaceStaticNPC(memberB->tileId, xOff + (uint16_t)upper->x, yOff + (uint16_t)vertex->y + i, (uint16_t)vertexSet->hue, j * 3 + baseHeight);
+		}
+		for (k = (uint16_t)lower->x + 1; k < (int)(uint16_t)upper->x + 2; k++) {
+			if (member5 == NULL)
+				abort();
+			if (member6 == NULL)
+				abort();
+			ResBankDistrib_PlaceStaticNPC(member5->tileId, xOff + k, yOff + (uint16_t)found->y + 1 - i, (uint16_t)set->hue, i * 3 + baseHeight);
+			ResBankDistrib_PlaceStaticNPC(member6->tileId, xOff + k, yOff + (uint16_t)vertex->y + i + 1, (uint16_t)set->hue, i * 3 + baseHeight);
+		}
+	}
+
+	if (span & 1) {
+		for (i = 0; i < span / 2; i++) {
+			if (memberB == NULL)
+				abort();
+			ResBankDistrib_PlaceStaticNPC(
+			        memberB->tileId, xOff + (uint16_t)upper->x, yOff + (uint16_t)found->y - span / 2, (uint16_t)vertexSet->hue, i * 3 + baseHeight);
+		}
+		for (k = (uint16_t)lower->x + 1; k < (int)(uint16_t)upper->x + 2; k++) {
+			if (member7 == NULL)
+				abort();
+			ResBankDistrib_PlaceStaticNPC(member7->tileId, xOff + k, yOff + (uint16_t)vertex->y + span / 2 + 1, (uint16_t)set->hue, (span / 2) * 3 + baseHeight);
+		}
+	}
+}
+
+/*
+ * 0x004A1DC0 - ResBankDistrib_CreateAndPlace
+ *
+ * Creates a static entity at (x,y,z) with the given tileId and hue,
+ * then drops it at feet via vtable[0x04].
+ */
+void
+ResBankDistrib_CreateAndPlace(int tileId, int x, int y, int z, int hue)
+{
+	CItem *item;
+
+	item = (CItem *)CreateStaticEntity();
+	item->resourceEntity.entity.location.x = (int16_t)x;
+	item->resourceEntity.entity.location.y = (int16_t)y;
+	item->resourceEntity.entity.location.z = (int16_t)z;
+	CEntity_SetBodyType(item, (uint16_t)tileId);
+	item->resourceEntity.entity.color = (uint16_t)hue;
+
+	((void (*)(void *, void *))VT_FN(item, VT_DROP_AT_FEET))(item, &item->resourceEntity.entity.location);
+}
+
+/*
+ * 0x004A1E1B - ResBankDistrib_CheckAdjacentTile
+ *
+ * Returns 0 if an entity at (x,y) has a transition body type (3 or 7)
+ * in the given set, 1 otherwise.
+ */
+int
+ResBankDistrib_CheckAdjacentTile(CResBankSet *set, int x, int y)
+{
+	int blockIdx;
+	CItem *entity;
+
+	if (!CBlockManager_IsValidCoord(&g_SpatialGrid, x, y))
+		return 1;
+
+	blockIdx = CBlockManager_GetBlockIndex(&g_SpatialGrid, x, y, 0);
+	entity = g_SpatialGrid.cells[blockIdx].staticHead;
+	while (entity != NULL) {
+		if (entity->resourceEntity.entity.location.x == x && entity->resourceEntity.entity.location.y == y) {
+			int bodyType = CEntity_GetBodyType(entity) & 0xFFFF;
+			if (CResBankSet_HasTransitionType(set, bodyType))
+				return 0;
+		}
+		entity = entity->resourceEntity.nextInContainer;
+	}
+	return 1;
+}
+
+/*
+ * 0x004A1EC5 - ResBankManager_SpawnPlacement
+ *
+ * Collects the two transition tiles at (x,y), removes duplicates below
+ * the highest Z, then dispatches to CreateAndPlace with a member index
+ * chosen from the two types. Transition pairs (3/7) check four adjacent
+ * tiles to pick a directional variant (0xC-0x10).
+ */
+void
+ResBankManager_SpawnPlacement(CItem *unused, CResBankSet *set, int x, int y)
+{
+	USED(unused);
+	int blockIdx;
+	int maxZ;
+	int npcCount;
+	CItem *entity;
+	CItem *next;
+	int npcCount2;
+	int npcTypes[2];
+	int npcZ[2];
+	int direction;
+	CResBankSetMember *member;
+
+	if (!CBlockManager_IsValidCoord(&g_SpatialGrid, x, y))
+		return;
+
+	blockIdx = CBlockManager_GetBlockIndex(&g_SpatialGrid, x, y, 0);
+	maxZ = -127;
+	npcCount = 0;
+
+	entity = g_SpatialGrid.cells[blockIdx].staticHead;
+	while (entity != NULL) {
+		if (entity->resourceEntity.entity.location.x == x && entity->resourceEntity.entity.location.y == y) {
+			int bodyType = CEntity_GetBodyType(entity) & 0xFFFF;
+			if (CResBankSet_HasBodyType(set, bodyType)) {
+				npcCount++;
+				int ez = (int16_t)entity->resourceEntity.entity.location.z;
+				if (ez > maxZ)
+					maxZ = ez;
+			}
+		}
+		entity = entity->resourceEntity.nextInContainer;
+	}
+
+	if (npcCount < 2)
+		return;
+
+	// Second scan: remove NPCs below highest Z.
+	entity = g_SpatialGrid.cells[blockIdx].staticHead;
+	while (entity != NULL) {
+		next = entity->resourceEntity.nextInContainer;
+		if (entity->resourceEntity.entity.location.x == x && entity->resourceEntity.entity.location.y == y) {
+			int bodyType = CEntity_GetBodyType(entity) & 0xFFFF;
+			if (CResBankSet_HasBodyType(set, bodyType)) {
+				int ez = (int16_t)entity->resourceEntity.entity.location.z;
+				if (ez < maxZ) {
+					npcCount--;
+					FreeStaticItem(entity);
+				}
+			}
+		}
+		entity = next;
+	}
+
+	if (npcCount != 2)
+		return;
+
+	npcCount2 = 0;
+	entity = g_SpatialGrid.cells[blockIdx].staticHead;
+	while (entity != NULL) {
+		next = entity->resourceEntity.nextInContainer;
+		if (entity->resourceEntity.entity.location.x == x && entity->resourceEntity.entity.location.y == y) {
+			int bodyType = CEntity_GetBodyType(entity) & 0xFFFF;
+			if (CResBankSet_HasBodyType(set, bodyType)) {
+				npcTypes[npcCount2] = CResBankSet_GetMemberIndex(set, bodyType);
+				npcZ[npcCount2] = (int16_t)entity->resourceEntity.entity.location.z;
+				npcCount2++;
+				FreeStaticItem(entity);
+			}
+		}
+		entity = next;
+	}
+
+	USED(npcZ);
+
+	if ((npcTypes[0] == 1 && npcTypes[1] == 5) || (npcTypes[0] == 5 && npcTypes[1] == 1)) {
+		member = CResBankSet_GetTypeMember(set, 0xB);
+		ResBankDistrib_CreateAndPlace(member->tileId, x, y, maxZ, (uint16_t)set->hue);
+	}
+	if ((npcTypes[0] == 1 && npcTypes[1] == 6) || (npcTypes[0] == 6 && npcTypes[1] == 1)) {
+		member = CResBankSet_GetTypeMember(set, 9);
+		ResBankDistrib_CreateAndPlace(member->tileId, x, y, maxZ, (uint16_t)set->hue);
+	}
+	if ((npcTypes[0] == 5 && npcTypes[1] == 2) || (npcTypes[0] == 2 && npcTypes[1] == 5)) {
+		member = CResBankSet_GetTypeMember(set, 8);
+		ResBankDistrib_CreateAndPlace(member->tileId, x, y, maxZ, (uint16_t)set->hue);
+	}
+	if ((npcTypes[0] == 2 && npcTypes[1] == 6) || (npcTypes[0] == 6 && npcTypes[1] == 2)) {
+		member = CResBankSet_GetTypeMember(set, 0xA);
+		ResBankDistrib_CreateAndPlace(member->tileId, x, y, maxZ, (uint16_t)set->hue);
+	}
+	if ((npcTypes[0] == 3 && npcTypes[1] == 7) || (npcTypes[0] == 7 && npcTypes[1] == 3)) {
+		direction = 0xC;
+		if (ResBankDistrib_CheckAdjacentTile(set, x, y + 1))
+			direction = 0xD;
+		else if (ResBankDistrib_CheckAdjacentTile(set, x, y - 1))
+			direction = 0xE;
+		else if (ResBankDistrib_CheckAdjacentTile(set, x + 1, y))
+			direction = 0xF;
+		else if (ResBankDistrib_CheckAdjacentTile(set, x - 1, y))
+			direction = 0x10;
+
+		member = CResBankSet_GetTypeMember(set, direction);
+		ResBankDistrib_CreateAndPlace(member->tileId, x, y, maxZ, (uint16_t)set->hue);
+	}
+}
+
+/*
+ * 0x004A22C6 - ResBankManager_ApplyVertexBorders
+ *
+ * Three passes over the global vertex list: type-0 sets run the border
+ * and transition scans, type-4 sets run the NPC placement scans, and
+ * type-4 sets then sweep a +-15 grid around each vertex calling
+ * SpawnPlacement. ORPHANED (no callers in the binary).
+ */
+void
+ResBankManager_ApplyVertexBorders(CItem *arg)
+{
+	CResBankVertex *vertex;
+	CResBankVertex *south;
+	CResBankSet *set;
+	int xOff, yOff;
+	int iy, ix;
+
+	xOff = arg->resourceEntity.entity.location.x;
+	yOff = arg->resourceEntity.entity.location.y;
+
+	vertex = g_ResBankVertexListHead;
+	while (vertex != NULL) {
+		set = ResBankSet_LookupByIndex(vertex->setIndex);
+		if (set->type != 0) {
+			vertex = vertex->listNext;
+			continue;
+		}
+
+		south = ResBankVertex_LookupByIndex(vertex->s);
+		if (south != NULL)
+			ResBankDistrib_ScanBorderX(vertex, south, xOff, yOff);
+
+		south = ResBankVertex_LookupByIndex(vertex->e);
+		if (south != NULL)
+			ResBankDistrib_ScanBorderY(vertex, south, xOff, yOff);
+
+		ResBankDistrib_ScanTransition(vertex, xOff, yOff);
+		vertex = vertex->listNext;
+	}
+
+	// Pass 2: type 4 - scan NPC placements.
+	vertex = g_ResBankVertexListHead;
+	while (vertex != NULL) {
+		set = ResBankSet_LookupByIndex(vertex->setIndex);
+		if (set->type != 4) {
+			vertex = vertex->listNext;
+			continue;
+		}
+
+		south = ResBankVertex_LookupByIndex(vertex->s);
+		if (south != NULL)
+			ResBankManager_ScanNPCsForPlacementX(vertex, south, xOff, yOff);
+
+		south = ResBankVertex_LookupByIndex(vertex->e);
+		if (south != NULL)
+			ResBankManager_ScanNPCsForPlacementY(vertex, south, xOff, yOff);
+
+		vertex = vertex->listNext;
+	}
+
+	// Pass 3: type 4 - spawn placement in +-15 grid around each vertex.
+	vertex = g_ResBankVertexListHead;
+	while (vertex != NULL) {
+		set = ResBankSet_LookupByIndex(vertex->setIndex);
+		if (set->type != 4) {
+			vertex = vertex->listNext;
+			continue;
+		}
+
+		for (iy = (unsigned short)vertex->y + yOff - 15; iy <= (unsigned short)vertex->y + yOff + 15; iy++) {
+			for (ix = (unsigned short)vertex->x + xOff - 15; ix <= (unsigned short)vertex->x + xOff + 15; ix++) {
+				ResBankManager_SpawnPlacement(arg, ResBankSet_LookupByIndex(vertex->setIndex), ix, iy);
+			}
+		}
+
+		vertex = vertex->listNext;
+	}
+}
+
+/*
+ * 0x00620468 - Terrain rule table (static data from binary).
+ * Each rule: {setIndex, altSetIndex, z0, z1, z2, z3}.
+ * Sentinel: setIndex == -1.
+ * 0xFFFFFFF1 = -15 is the "don't care" Z value.
+ */
+// clang-format off
+TerrainRule g_TerrainRules[] = {
+	{ 1,  1, -15, -15, -15,   0},
+	{ 2,  2, -15,   0, -15, -15},
+	{ 3,  3,   0, -15, -15, -15},
+	{ 3,  3, -15, -15,   0, -15},
+	{ 4,  5,   0, -15, -15,   0},
+	{ 6,  7,   0,   0, -15, -15},
+	{ 8,  9, -15, -15,   0,   0},
+	{10, 11, -15,   0,   0, -15},
+	{12, 12,   0,   0, -15,   0},
+	{13, 13,   0, -15,   0,   0},
+	{14, 14,   0,   0,   0, -15},
+	{15, 15, -15,   0,   0,   0},
+	{17, 17, -15, -15, -15, -15},
+	{-1, -1,   0,   0,   0,   0},
+};
+// clang-format on
+
