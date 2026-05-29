@@ -1,0 +1,874 @@
+You are analyzing decompiled C source code from the Ultima Online demo server (June 1998, binary "ouo"). This is reverse-engineered code — integer constants that were originally enums lost their names during decompilation.
+
+Your task: identify ALL integer constants that clearly belong to a named enum — i.e. discrete values forming a logical named set. Prioritise switch-statement cases, then #define sequences, then magic integers in comparisons.
+
+**ALREADY DEFINED — skip these entirely:**
+- EntityTypeTag (ETYPE_ITEM=1, ETYPE_CONTAINER=2, ETYPE_WEAPON=3, ETYPE_MOBILE=4, ETYPE_NPC=5, ETYPE_PLAYER=6, ETYPE_SHOPKEEPER=7, ETYPE_GUARD=12, ETYPE_MULTI=8, ETYPE_EGG=9, ETYPE_SIGNPOST=10, ETYPE_BBOARD=11)
+- EventType (in entity.h)
+- AccountFlag bitmask (in account.h)
+- ItemFlag bitmask (in item.h)
+- FeatureFlag bitmask (in feature.h)
+- MobileFlag bitmask (in mobile.h)
+- PlayerFlag bitmask (in player.h)
+- TileFlag, LandTileFlag, TerrainTileFlag bitmasks (in terrain.h)
+- CipherType, GameCipher, Protocol (in version.h)
+- PacketType_* — inbound opcodes (in packet_handler.h)
+- TIMER_EVENT_* #defines (in timer.h) — these SHOULD become an enum, note that
+- VT_* #defines in vtable.h — vtable byte offsets, keep as #define
+
+**DO NOT include:**
+- Bitmask / flag values (those are bit-OR'd together, not mutually exclusive)
+- Sizes, counts, buffer lengths, array dimensions
+- Version numbers, magic file signatures
+- Crypto constants
+
+**OUTPUT FORMAT — output ONLY markdown, nothing else:**
+
+For each enum candidate:
+
+## CandidateName
+**Source:** file.c:line-range
+**Usage:** one-line description of what this discriminates
+**Confidence:** high | medium | low
+
+| Member | Value | Notes |
+|--------|-------|-------|
+| MEMBER_A | 0 | brief context |
+| MEMBER_B | 1 | brief context |
+
+---
+
+If a section has no new candidates: write *No new enum candidates.*
+
+**THIS GROUP FOCUS:** Movement result/return codes, save-format type characters (@=D/@=M etc. — some may be missing), entity move types, chunk save modes, region/block types.
+
+=== entity.h ===
+#ifndef ENTITY_H_
+#define ENTITY_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CEntity CEntity;
+__extension__ typedef struct CEntity_vtable CEntity_vtable;
+__extension__ typedef struct CItem CItem;
+
+#include "location.h"
+
+__extension__ typedef struct CList CList;
+__extension__ typedef struct CLocation CLocation;
+__extension__ typedef struct CPlayer CPlayer;
+__extension__ typedef struct CResourceEntity CResourceEntity;
+__extension__ typedef struct CResourceNode CResourceNode;
+__extension__ typedef struct CResourceType CResourceType;
+__extension__ typedef struct CString CString;
+__extension__ typedef struct ScriptAttachNode ScriptAttachNode;
+
+#include "vtable.h"
+
+/*
+ * Root of the entity hierarchy (0x10 bytes). Every world object
+ * (CResourceEntity -> CItem -> CContainer -> CMobile -> CPlayer/CNPC,
+ * plus siblings like CMulti/CEgg/CSignpost) starts with these fields.
+ */
+struct CEntity {
+	CEntity_vtable *vtable;   // 0x00
+	uint16_t bodyType;        // 0x04 - graphic ID
+	uint8_t removedFromWorld; // 0x06 - 1=removed/stale, 0=active
+	uint8_t _ent_pad07;       // 0x07
+	uint16_t color;           // 0x08 - hue
+	CLocation location;       // 0x0A
+};
+
+/*
+ * Virtual dispatch table: entity->vtable->fn[byte_offset / 4]. One
+ * instance per concrete class, shared across all objects of that type.
+ */
+struct CEntity_vtable {
+	vfunc_t fn[VTABLE_NUM_SLOTS];
+};
+
+/*
+ * Entity type tags. Binary uses actual vtable pointers (unique per class).
+ * VT_ForType() and VT_GetType() convert between ETYPE_* and vtable pointers.
+ * Keep in sync with Save dispatch in dynamic.c.
+ */
+enum EntityTypeTag {
+	ETYPE_ITEM = 1,       // @=D (CItem, 0x50 bytes, vtable 0x005EF620)
+	ETYPE_CONTAINER = 2,  // @=C (CContainer, 0x5C bytes, vtable 0x005EE888)
+	ETYPE_WEAPON = 3,     // @=W (CWeapon, 0x58 bytes, vtable 0x005F00F8)
+	ETYPE_MOBILE = 4,     // @=M (CMobile, 0x37C bytes, vtable 0x005EEF48)
+	ETYPE_NPC = 5,        // @=N (CNPC, 0x474 bytes, vtable 0x005EF1F8)
+	ETYPE_PLAYER = 6,     // @=P (CPlayer, 0x458 bytes, vtable 0x005EEA50)
+	ETYPE_SHOPKEEPER = 7, // @=S (shopkeeper NPC, 0x480 bytes, vtable 0x005EFDE8)
+	ETYPE_GUARD = 12,     // @=G (guard NPC, same struct as shopkeeper)
+	ETYPE_MULTI = 8,      // @=X (CMulti, 0xCC bytes, vtable 0x005EF7C8)
+	ETYPE_EGG = 9,        // @=E (CEgg, 0x50 bytes, vtable 0x005EFB38)
+	ETYPE_SIGNPOST = 10,  // @=Z (CSignpost, 0x64 bytes, vtable 0x005EF988)
+	ETYPE_BOAT = 11,      // @=B (CItem variant, 0x64 bytes)
+};
+
+// Helpers for setting/getting entity type via vtable pointers.
+#define CEntity_SetType(ent, type) ((ent)->vtable = VT_ForType(type))
+#define CEntity_GetType(ent)       VT_GetType((ent)->vtable)
+
+/*
+ * 0x00491210 - CEntity::GetLocation
+ *
+ * Returns a pointer to the entity's CLocation field.
+ */
+static inline CLocation *
+CEntity_GetLocation(CEntity *ent)
+{
+	return &ent->location;
+}
+
+/*
+ * Wombat script event types - sparse indices into CScript trigger array
+ * (71 slots at offset 0x18). DispatchEvent jump table at 0x0042D7B8.
+ * Events > 0x43 fall through to the default handler with no parameters.
+ */
+enum EventType {
+	/* Combat events */
+	Speech = 0x00,       /* obj speaker, str text */
+	GotAttacked = 0x01,  /* obj attacker */
+	KilledTarget = 0x02, /* obj victim */
+	Death = 0x04,        /* obj attacker, obj corpse */
+	SawDeath = 0x05,     /* obj attacker */
+	FightPulse = 0x06,   /* obj opponent */
+	WasHit = 0x07,       /* obj attacker, int damage */
+	IsHitting = 0x22,    /* obj victim, int damage */
+	MobIsHitting = 0x43, /* obj victim, int damage */
+
+	/* Item interaction events */
+	UseItem = 0x17,       /* obj user */
+	UseObject = 0x33,     /* obj user (ooruse - out-of-range use) */
+	LookedAt = 0x1C,      /* obj looker */
+	WasDropped = 0x1B,    /* obj user */
+	WasGotten = 0x1E,     /* obj user */
+	Give = 0x1D,          /* obj givenObj */
+	Equip = 0x2C,         /* obj user */
+	Unequip = 0x2D,       /* obj user */
+	IsStackableOn = 0x2E, /* obj target */
+	StackOnto = 0x2F,     /* obj target */
+
+	/* Targeting events */
+	TargetObject = 0x18,    /* obj user, obj target */
+	TargetLocation = 0x19,  /* obj user, int x, int y, int z */
+	TargetObjectPre = 0x38, /* obj user, obj target */
+
+	/* Script/callback events */
+	Creation = 0x0F,     /* (filter-based) */
+	ObjectLoaded = 0x36, /* (no params) */
+	DeleteEntity = 0x2B, /* (no params) */
+	Callback = 0x21,     /* int callbackId (filter-based) */
+	Message = 0x16,      /* obj arg */
+
+	/* UI events */
+	GumpResponse = 0x37,   /* int gumpId, obj user, int button */
+	StringResponse = 0x3A, /* obj user, str text */
+	PickedObj = 0x24,      /* obj user, int type */
+	HueSelected = 0x25,    /* obj user, int hue */
+
+	/* Range events */
+	EnterRange = 0x10, /* obj target */
+	LeaveRange = 0x11, /* obj target */
+
+	/* Access/snooping */
+	ObjAccess = 0x3D,  /* (filter-based) */
+	StolenFrom = 0x3C, /* obj thief */
+
+	/* World events */
+	LoginAppearance = 0x3F,    /* (no params) */
+	CheckTransfer = 0x40,      /* obj player, int flag */
+	Transfer = 0x41,           /* obj player, int flag */
+	FameChanged = 0x44,        /* (no params) */
+	KarmaChanged = 0x45,       /* (no params) */
+	MurderCountChanged = 0x46, /* (no params) */
+
+	/* Vendor events */
+	Shop = 0x3B,   /* int value */
+	CanBuy = 0x42, /* obj buyer, obj vendor, int quantity */
+};
+
+// Sentinel pointer stored in spatialNext during RemoveFromWorld/AddToWorld.
+// Binary: literal 0x12345678.
+#define SPATIAL_SENTINEL ((CItem *)(uintptr_t)0x12345678)
+
+extern uint32_t g_EntityCount; // 0x0068B37C
+extern uint32_t g_ResourceEntityCount; // 0x0068B390
+
+void CEntity_SetBodyType(CItem *item, uint16_t bodyType); // 0x00420F60
+char *Entity_ExecuteEvent(CEntity *this, int eventType, ...); // 0x0042B92F
+int CEntity_GetRemovedFromWorld(CItem *item); // 0x00432290
+CEntity *CEntity_Constructor(CEntity *this); // 0x004858AF
+void CEntity_Destructor(CEntity *this); // 0x004858FA
+uint32_t GetLandTileFlags(uint16_t tileID, int moveType); // 0x004862CF
+void CEntity_ProcessNotorietyTimer(CItem *this, int timerType); // 0x0048FFD2
+void CEntity_RemoveFromWorld(CItem *this); // 0x004DA050
+void CEntity_AddToWorld(CItem *entity); // 0x004DA5C5
+
+#endif /* ENTITY_H_ */
+
+
+=== entity.c (switch statements) ===
+// entity.c lines 127-160:
+	tileFlags = g_LandTileData[(int)tileID].flags;
+	result = 0x40;
+
+	switch (moveType) {
+	case 8:
+		if (tileID >= 0x71 && tileID <= 0x78)
+			break;
+		if (tileID >= 0x09 && tileID <= 0x15)
+			break;
+		if (tileID >= 0x150 && tileID <= 0x15C)
+			break;
+		// FALLTHROUGH
+	case 0:
+	case 1:
+	case 2:
+	case 6:
+		if (!(tileFlags & 0x40))
+			result |= 0x0600;
+		break;
+	case 3:
+	case 4:
+		if (tileFlags & 0x80)
+			result |= 0x0600;
+		break;
+	case 5:
+		if (!(tileFlags & 0x40) || (tileFlags & 0x80))
+			result |= 0x0600;
+		break;
+	case 7:
+		return 0x600;
+	default:
+		break;
+	}
+
+
+=== dynamic.h ===
+#ifndef DYNAMIC_H_
+#define DYNAMIC_H_
+
+/*
+ * Dynamic object save/load via dynidx0.mul + dynamic0.mul. Entities
+ * not resolvable inline during ParseBlock (master/follower pairs where
+ * the master isn't loaded yet) are pushed onto a deferred-link list and
+ * fixed up once all blocks have been read.
+ */
+
+#include <stdint.h>
+#include <stdio.h>
+
+__extension__ typedef struct CBulletinBoard CBulletinBoard;
+__extension__ typedef struct CContainer CContainer;
+__extension__ typedef struct CCorpse CCorpse;
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CMobile CMobile;
+__extension__ typedef struct CMultiComponent CMultiComponent;
+__extension__ typedef struct CMultiSlave CMultiSlave;
+__extension__ typedef struct CNPC CNPC;
+__extension__ typedef struct CPlayer CPlayer;
+__extension__ typedef struct CSerialList CSerialList;
+__extension__ typedef struct CSignpost CSignpost;
+
+/*
+ * Paired index+data MUL files (e.g. dynidx0.mul + dynamic0.mul). 12 bytes
+ * on 32-bit; constructed on the stack by the save/load paths.
+ */
+__extension__ typedef struct CIndexedFileManager CIndexedFileManager;
+// clang-format off
+struct CIndexedFileManager {
+	FILE *indexFile;                // 0x00
+	FILE *dataFile;                 // 0x04
+	char *mode;                     // 0x08
+};
+// clang-format on
+
+/*
+ * Growable byte buffer used for save serialization (12 bytes). The
+ * constructor allocates 0x400 bytes; entries are NUL-terminated strings.
+ */
+__extension__ typedef struct CDataBuffer CDataBuffer;
+struct CDataBuffer {
+	uint8_t *data;
+	int len;
+	int cap;
+};
+
+/*
+ * One pending master/follower link on the g_deferredList chain at
+ * 0x006E76A0 (16 bytes; allocated by AddDeferredContainerLink).
+ * Resolved by ProcessDeferredContainerLinks once loading completes.
+ */
+__extension__ typedef struct DeferredContainerLink DeferredContainerLink;
+struct DeferredContainerLink {
+	CItem *child;                   // 0x00
+	uint32_t parentSerial;          // 0x04
+	uint32_t skipFlag;              // 0x08 - nonzero: skip this link
+	DeferredContainerLink *next;    // 0x0C
+};
+
+extern CBulletinBoard *g_BBoardHead; // 0x006933A8
+extern int g_BBoardBroadcastMode; // 0x006DA938
+extern int g_pendingLoad; // 0x006EF6A8
+
+void CIndexedFileManager_Constructor(CIndexedFileManager *this); // 0x004654E0
+void CIndexedFileManager_Destructor(CIndexedFileManager *this); // 0x0046550B
+void CIndexedFileManager_Open(CIndexedFileManager *this, char *indexPath, char *dataPath, char *mode); // 0x00465544
+void CIndexedFileManager_Close(CIndexedFileManager *this); // 0x00465585
+void CIndexedFileManager_Repack(CIndexedFileManager *this, char *indexPath, char *dataPath); // 0x004655DB
+void CIndexedFileManager_WriteBlock(CIndexedFileManager *this, int blockIdx, uint8_t *data, int dataLen, int extra); // 0x00465C37
+void CIndexedFileManager_ReadBlock(CIndexedFileManager *this, int blockIdx, uint8_t **outData, int *outLen, int *outExtra); // 0x00465F39
+void AddDeferredContainerLink(CItem *child, uint32_t parentSerial, uint32_t skipFlag); // 0x004C4020
+void ProcessDeferredContainerLinks(void); // 0x004C406C
+void CMultiComponent_Save(CMultiComponent *mc, CDataBuffer *buf, int isComponent); // 0x004C5716
+void CMultiSlave_Save(CMultiSlave *slave, CDataBuffer *buf, int isComponent); // 0x004C5844
+void CItem_Save(CItem *obj, CDataBuffer *b, int writeMarker); // 0x004C59EF
+void CContainer_Save(CContainer *cont, CDataBuffer *b, int writeMarker); // 0x004C6A1D
+void CMulti_Save(CCorpse *corpse, CDataBuffer *b, int writeMarker); // 0x004C6A7F
+void CBoard_Save(CContainer *cont, CDataBuffer *b, int writeMarker); // 0x004C6B76
+void CSignpost_Save(CSignpost *sp, CDataBuffer *b, int writeMarker); // 0x004C6BA6
+void CWeapon_Save(CContainer *cont, CDataBuffer *b, int writeMarker); // 0x004C6CC9
+void SerialList_Save(CSerialList *list, char *buf, char *name, CDataBuffer *b); // 0x004C6F3A
+void CMobile_Save(CMobile *mob, CDataBuffer *b, int writeMarker); // 0x004C6FD1
+void CNPC_Save(CNPC *npc, CDataBuffer *b, int writeMarker); // 0x004C7D7E
+void CGuard_Save(CNPC *npc, CDataBuffer *b, int writeMarker); // 0x004C832B
+void CShopkeeper_Save(CNPC *npc, CDataBuffer *b, int writeMarker); // 0x004C835B
+void CEgg_Save(CItem *item, CDataBuffer *b, int writeMarker); // 0x004C83D0
+void CPlayer_Save(CPlayer *player, CDataBuffer *b, int writeMarker); // 0x004C842C
+void SaveDynamic0(void); // 0x004C8A5C
+void LoadDynamic0(void); // 0x004C8DD7
+void Dynamic_FireObjectLoadedEvents(void); // 0x004C90CC
+void Dynamic_SetPendingLoad(void); // 0x004C9161
+void Dynamic_ClearPendingAndFireEvents(void); // 0x004C9170
+void BackupFile(const char *src, const char *dst);
+void CDataBuffer_WriteField(CDataBuffer *b, const char *key, const char *value);
+void CDataBuffer_WriteInt(CDataBuffer *b, const char *key, int value);
+void Dynamic_AddDeferredLoadedSerial(uint32_t serial);
+void Dynamic_LoadEntity(CItem *entity, const char *name, int type, uintptr_t value); // 0x004C8EEB
+
+#endif /* DYNAMIC_H_ */
+
+
+=== dynamic.c (switch statements) ===
+// dynamic.c lines 695-748:
+						len = snprintf(buf, sizeof(buf), " %3s %s ", typeNames[typeId], vname);
+						CDataBuffer_Append(b, buf, len);
+
+						switch (typeId) {
+						case WTYPE_INT: {
+							uintptr_t val;
+							memcpy(&val, (char *)sn->memberScope + offset, sizeof(void *));
+							len = snprintf(buf, sizeof(buf), "%d", (int)val);
+							CDataBuffer_Append(b, buf, len);
+							break;
+						}
+						case WTYPE_STRING: {
+							CString *cs;
+							memcpy(&cs, (char *)sn->memberScope + offset, sizeof(void *));
+							len = snprintf(buf, sizeof(buf), "%s", ObjVar_EscapeStr(CString_GetData(cs)));
+							CDataBuffer_Append(b, buf, len);
+							break;
+						}
+						case WTYPE_USTRING: {
+							CUString *cus;
+							memcpy(&cus, (char *)sn->memberScope + offset, sizeof(void *));
+							len = snprintf(buf, sizeof(buf), "%s", ObjVar_EscapeUStr((const uint16_t *)CUString_GetData(cus)));
+							CDataBuffer_Append(b, buf, len);
+							break;
+						}
+						case WTYPE_LOC: {
+							int16_t *loc = (int16_t *)((char *)sn->memberScope + offset);
+							len = snprintf(buf, sizeof(buf), "%d %d %d", (int)(int16_t)loc[0], (int)(int16_t)loc[1], (int)(int16_t)loc[2]);
+							CDataBuffer_Append(b, buf, len);
+							break;
+						}
+						case WTYPE_OBJ: {
+							uintptr_t val;
+							memcpy(&val, (char *)sn->memberScope + offset, sizeof(void *));
+							len = snprintf(buf, sizeof(buf), "%u", (uint32_t)val);
+							CDataBuffer_Append(b, buf, len);
+							break;
+						}
+						case WTYPE_LIST: {
+							CList *list;
+							memcpy(&list, (char *)sn->memberScope + offset, sizeof(void *));
+							if (ObjVar_ValidateListPtr(list)) {
+								len = snprintf(buf, sizeof(buf), "%d", list->count);
+								CDataBuffer_Append(b, buf, len);
+								List_SerializeToBuf(b, list);
+							} else {
+								CDataBuffer_Append(b, "0", 1);
+							}
+							break;
+						}
+						default:
+							break;
+						}
+					}
+
+---
+// dynamic.c lines 766-811:
+
+				len = snprintf(buf, sizeof(buf), "wom_var=%3s %s ", typeNames[node->type], node->name);
+
+				switch (node->type) {
+				case WTYPE_INT:
+					len += snprintf(buf + len, sizeof(buf) - len, "%d", (int)node->value);
+					CDataBuffer_Append(b, buf, len + 1);
+					break;
+				case WTYPE_STRING: {
+					CString *tagStr = (CString *)(uintptr_t)node->value;
+					len += snprintf(buf + len, sizeof(buf) - len, "%s", ObjVar_EscapeStr(CString_GetData(tagStr)));
+					CDataBuffer_Append(b, buf, len + 1);
+					break;
+				}
+				case WTYPE_USTRING: {
+					CUString *tagUStr = (CUString *)(uintptr_t)node->value;
+					len += snprintf(buf + len, sizeof(buf) - len, "%s", ObjVar_EscapeUStr((const uint16_t *)CUString_GetData(tagUStr)));
+					CDataBuffer_Append(b, buf, len + 1);
+					break;
+				}
+				case WTYPE_LOC: {
+					CLocation *loc = (CLocation *)(uintptr_t)node->value;
+					len += snprintf(buf + len, sizeof(buf) - len, "%d %d %d", (int)(int16_t)loc->x, (int)(int16_t)loc->y, (int)(int16_t)loc->z);
+					CDataBuffer_Append(b, buf, len + 1);
+					break;
+				}
+				case WTYPE_OBJ:
+					len += snprintf(buf + len, sizeof(buf) - len, "%u", (unsigned)node->value);
+					CDataBuffer_Append(b, buf, len + 1);
+					break;
+				case WTYPE_LIST: {
+					CList *list = (CList *)(uintptr_t)node->value;
+					if (ObjVar_ValidateListPtr(list)) {
+						len += snprintf(buf + len, sizeof(buf) - len, "%d", list->count);
+						CDataBuffer_Append(b, buf, len);
+						List_SerializeToBuf(b, list);
+						CDataBuffer_Append(b, "", 1);
+					} else {
+						CDataBuffer_Append(b, "0", 1);
+					}
+					break;
+				}
+				default:
+					break;
+				}
+				tagIter++;
+
+---
+// dynamic.c lines 1749-1825:
+			if (typeChar >= 'A' && typeChar <= 'Z')
+				typeChar += 0x20;
+
+			switch (typeChar) {
+			case 'b': {
+				CBulletinBoard *bb = calloc(1, sizeof(CBulletinBoard));
+				if (bb != NULL)
+					CBulletinBoard_Constructor(bb);
+				obj = (CItem *)bb;
+				break;
+			}
+			case 'c':
+				obj = calloc(1, sizeof(CContainer));
+				if (obj != NULL)
+					CContainer_Constructor((CContainer *)obj);
+				break;
+			case 'e':
+				obj = CEgg_Constructor(calloc(1, sizeof(CItem)));
+				break;
+			case 'g': {
+				CNPC *npc = calloc(1, sizeof(CNPC));
+				if (npc != NULL)
+					CGuard_Constructor(npc);
+				obj = (CItem *)npc;
+				break;
+			}
+			case 'm': {
+				CMobile *mob = calloc(1, sizeof(CMobile));
+				if (mob != NULL)
+					CMobile_Constructor(mob);
+				obj = (CItem *)mob;
+				break;
+			}
+			case 'n': {
+				CNPC *npc = calloc(1, sizeof(CNPC));
+				if (npc != NULL)
+					CResourceMobile_Init(&npc->mobile);
+				obj = (CItem *)npc;
+				break;
+			}
+			case 'p': {
+				CPlayer *player = calloc(1, sizeof(CPlayer));
+				if (player != NULL)
+					CPlayer_Constructor(player);
+				obj = (CItem *)player;
+				break;
+			}
+			case 's': {
+				CNPC *npc = calloc(1, sizeof(CNPC));
+				if (npc != NULL)
+					CShopkeeper_ConstructorNoArgs(npc);
+				obj = (CItem *)npc;
+				break;
+			}
+			case 'w':
+				obj = calloc(1, sizeof(CContainer));
+				if (obj != NULL)
+					CWeapon_ConstructorFromItem(obj);
+				break;
+			case 'x': {
+				CCorpse *corpse = calloc(1, sizeof(CCorpse));
+				if (corpse != NULL)
+					CCorpse_Constructor(corpse);
+				obj = (CItem *)corpse;
+				break;
+			}
+			case 'z': {
+				CSignpost *sp = calloc(1, sizeof(CSignpost));
+				if (sp != NULL)
+					CSignpost_Constructor(sp);
+				obj = (CItem *)sp;
+				break;
+			}
+			default:
+				break;
+			}
+
+
+=== blockmanager.h ===
+/*
+ * Spatial grid for entity lookup by location. The map is divided into
+ * 8x8-tile cells; each cell stores linked lists of items and mobiles
+ * for fast spatial queries.
+ */
+#ifndef BLOCKMANAGER_H_
+#define BLOCKMANAGER_H_
+
+#include <stdint.h>
+
+#include "config.h"
+#include "entitymap.h"
+
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CLocation CLocation;
+__extension__ typedef struct CVector CVector;
+struct CItem;
+struct CLocation;
+
+/*
+ * Node in a CBlock's per-cell tracking list (block offset 0x10C).
+ * data[0] holds a nearby entity pointer, data[1] holds the event type.
+ */
+typedef struct CBlockTrackingNode {
+	struct CItem *entity;             // 0x00
+	uintptr_t data[2];                // 0x04
+	struct CBlockTrackingNode *next;  // 0x0C
+} CBlockTrackingNode;
+
+/*
+ * One spatial grid cell (0x11C bytes). Binary constructor at 0x0042F070.
+ */
+typedef struct CBlock {
+	uint8_t pad00[0x100];             // 0x00 - terrain/static cache data
+	struct CItem *staticHead;         // 0x100 - static item list (chain via offset 0x10)
+	struct CItem *itemHead;           // 0x104 - dynamic item list (chain via offset 0x20)
+	struct CItem *chunkEgg;           // 0x108 - CEgg entity list (used by spawn system)
+	CBlockTrackingNode *trackingHead; // 0x10C
+	uint8_t flags110;                 // 0x110
+	uint8_t flags111;                 // 0x111
+	uint16_t weatherSeason;           // 0x112 - init 0xFFFF
+	uint16_t weatherDay;              // 0x114 - init 0xFFFF
+	uint16_t weatherNight;            // 0x116 - init 0xFFFF
+	int16_t lightLevel;               // 0x118 - 0: use global default
+	uint8_t pad11A[2];                // 0x11A
+} CBlock;
+
+#if __SIZEOF_POINTER__ == 4
+_Static_assert(sizeof(CBlock) == 0x11C, "CBlock size mismatch");
+#endif
+
+/*
+ * Top-level spatial grid (0x14 bytes). Binary instance: g_SpatialGrid
+ * at 0x006933D8, constructor at 0x0042EB10.
+ */
+typedef struct CBlockManager {
+	int gridWidth;   // 0x00 - columns (mapWidth / 8)
+	int gridHeight;  // 0x04 - rows (mapHeight / 8)
+	int totalBlocks; // 0x08 - gridWidth * gridHeight
+#if __SIZEOF_POINTER__ == 8
+	int _pad64;      // 64-bit alignment pad
+#endif
+	CBlock *cells;   // 0x0C - calloc'd array
+	int unk10;       // 0x10
+} CBlockManager;
+
+/*
+ * Map bounds aliased into CConfig fields. The binary's g_mapWidth..
+ * g_mapStartY globals at 0x00698320..0x0069832C overlap g_Config+0x30..+0x3C.
+ */
+#define g_mapWidth  ((int)g_Config.width)
+#define g_mapHeight ((int)g_Config.height)
+#define g_mapStartX ((int)g_Config.x)
+#define g_mapStartY ((int)g_Config.y)
+
+struct CVector;
+
+extern int g_UpdatesEnabled; // 0x00624E3C
+extern int g_UpdatesSuppressCount; // 0x006EFF44
+extern CBlockManager g_SpatialGrid;
+
+void CBlockManager_Init(CBlockManager *this); // 0x0042EB10
+void UpdateRegion(CItem *entity); // 0x0042EB4F
+void Block_RemoveTrackingNode(CItem *entity); // 0x0042ED29
+int CheckWalkPassability(CItem *mob, CLocation *oldLoc, CLocation *newLoc); // 0x0042EDBF
+void CBlockManager_Lock(CBlockManager *this); // 0x0042F199
+void CBlockManager_Unlock(CBlockManager *this); // 0x0042F1A4
+void CBlockManager_Setup(CBlockManager *this, int widthTiles, int heightTiles); // 0x0042F1AF
+void CBlockManager_GetBlockOrigin(CBlockManager *this, int blockIdx, int *outX, int *outY); // 0x0042F229
+int CBlockManager_GetBlockIndex(CBlockManager *this, int x, int y, int unused); // 0x0042F265
+int Terrain_GetBlockIndex(int x, int y); // 0x0042F265
+int CBlockManager_GetBlockIndexFromLoc(CBlockManager *this, CLocation *loc, int extra); // 0x0042F2CF
+void CBlockManager_GetNearbyBlocks(CBlockManager *this, CLocation *loc, int range, int *blockBuf, int maxBlocks); // 0x0042F2F7
+int CBlockManager_IsValidCoordAbsolute(CBlockManager *this, int x, int y); // 0x0042F40B
+int CBlockManager_IsValidCoord(CBlockManager *this, int x, int y); // 0x0042F43F
+int Terrain_InBounds(int x, int y); // 0x0042F43F
+int CBlockManager_IsNearBorder(CBlockManager *this, int x, int y); // 0x0042F48C
+int CBlockManager_WrapCoord(CBlockManager *this, CLocation *loc); // 0x0042F522
+void CBlockManager_GetItemsAtLocationXY(CBlockManager *this, CVector *list, CLocation *loc); // 0x0042F53D
+void CBlockManager_GetItemsAtLocationXYZ(CBlockManager *this, CVector *list, CLocation *loc); // 0x0042F5CB
+void CBlockManager_GetItemsAtLocation(CBlockManager *this, CVector *list, CLocation *loc); // 0x0042F670
+int CBlockManager_RestoreItems(CBlockManager *this, CVector *list); // 0x0042F715
+int CEntityMap_RemoveFromGrid(CBlockManager *this, CVector *vec); // 0x0042F8A7
+void LoadAll_Books(void); // 0x0042FA08
+void LoadAll_RegionGrid(void); // 0x0042FA12
+void CBlockManager_LoadAll(CBlockManager *this); // 0x0042FD01
+void ArrayIterator_ForEach(void *ptr, int stride, int count, void (*callback)(void *)); // 0x0042FE70
+CBlock *CBlockManager_GetBlock(CBlockManager *this, int blockIdx);
+
+#endif /* BLOCKMANAGER_H_ */
+
+
+=== blockmanager.c ===
+[no switches or define groups found]
+
+=== region.h ===
+#ifndef REGION_H_
+#define REGION_H_
+
+#include <stdint.h>
+
+/*
+ * Region system. Binary RegionManager lives at 0x006990B0 and loads
+ * regions.mul; this server loads the text equivalent regions.txt.
+ * Regions are point-tested via CRegion_isCoordInside (0x004A3F8F) and
+ * looked up through a spatial grid at RegionManager+0x64C.
+ */
+
+#include "stl.h"
+
+__extension__ typedef struct CLocation CLocation;
+__extension__ typedef struct CResList CResList;
+__extension__ typedef struct CResManager CResManager;
+__extension__ typedef struct CVector CVector;
+__extension__ typedef struct PathNodeList PathNodeList;
+__extension__ typedef struct WeatherNode WeatherNode;
+#define REGION_NAME_LEN 40      // 0x28 bytes at wrapped CRegion+0x04
+#define REGION_DESC_LEN 40      // 0x28 bytes at wrapped CRegion+0x38
+
+/*
+ * Wrapped region entry (0x6C bytes, active data through +0x6A) as laid
+ * out by the server-side parser (0x004A4A71). The 4-byte prefix sits
+ * before the bare CRegion fields; isCoordInside at 0x004A3F8F and
+ * RegionGrid_SearchTag at 0x004A56FD both rely on this offset.
+ */
+__extension__ typedef struct CRegion CRegion;
+// clang-format off
+struct CRegion {
+	uint32_t prefix;               // +0x00
+	char name[REGION_NAME_LEN];    // +0x04 (e.g. "Justice_Ocllo")
+	int16_t x;                     // +0x2C
+	int16_t y;                     // +0x2E
+	int16_t width;                 // +0x30
+	int16_t height;                // +0x32
+	int16_t zMin;                  // +0x34
+	int16_t zMax;                  // +0x36
+	char name2[REGION_DESC_LEN];   // +0x38 (e.g. "Ocllo City")
+	int16_t weatherSeason;         // +0x60
+	int16_t weatherDay;            // +0x62
+	int16_t weatherNight;          // +0x64
+	uint8_t type;                  // +0x66 (dungeon entrance type 0-8)
+	// +0x67 natural alignment
+	int16_t lightLevel;            // +0x68
+};
+// clang-format on
+
+/*
+ * Spatial grid for region lookups, reached through RegionManager+0x64C.
+ * Buckets are indexed by block (x >> shift, y >> shift); the populator
+ * at 0x004A6370 walks the matching bucket and filters by isCoordInside.
+ */
+__extension__ typedef struct CRegionGrid CRegionGrid;
+struct CRegionGrid {
+	int width;        // +0x00
+	int height;       // +0x04
+	int shift;        // +0x08 (log2(blockSize))
+	int xOffset;      // +0x0C
+	int xMaxBlock;    // +0x10
+	int yOffset;      // +0x14
+	int yMaxBlock;    // +0x18
+#if __SIZEOF_POINTER__ == 8
+	int _pad64;       // 64-bit alignment pad
+#endif
+	CVector *buckets; // +0x1C (width*height CVectors)
+};
+
+struct CResManager;
+
+struct CLocation;
+struct CResList;
+struct CResManager;
+
+extern CResManager g_RegionByFileRM; // 0x006990B4
+extern CResManager g_RegionByNameRM; // 0x006992CC
+extern CResManager g_RegionRM; // 0x006994E4
+extern const char *g_RegionsFilePath; // 0x006999DC
+extern int g_RegionByNameCount; // 0x006DA96C
+extern int g_RegionAllCount; // 0x006DA970
+extern CRegionGrid *g_RegionGrid;
+
+int Region_HasWeatherData(CRegion *region); // 0x0042FEA0
+void *WeatherNode_ScalarDelete(WeatherNode *this, int flags); // 0x004A3E30
+void *WeatherNodeList_ScalarDelete(PathNodeList *this, int flags); // 0x004A3E90
+CRegion *CRegion_Init(CRegion *this); // 0x004A3EC0
+CRegion *CRegion_Assign(CRegion *this, CRegion *src); // 0x004A3ED6
+int CRegion_isCoordInside(CRegion *r, CLocation *loc); // 0x004A3F8F
+void CRegion_CopyFrom(CRegion *this, CRegion *src); // 0x004A4021
+int CRegion_GetArea(CRegion *this); // 0x004A4103
+void CRegion_Destructor(CRegion *this); // 0x004A411F
+int CRegion_ValidateBounds(CRegion *this); // 0x004A412A
+void RegionManager_Constructor(void); // 0x004A42F0
+void RegionManager_InitOccupancy(void); // 0x004A4408
+void RegionManager_Init(void); // 0x004A4489
+void RegionManager_AddRegion(CRegion *region); // 0x004A45B1
+int RegionManager_PopulateByLocation(CResList *outList, CLocation *loc); // 0x004A4DB1
+int RegionManager_PopulateFromRM(CResList *outList, CLocation *loc, CResManager *rm); // 0x004A4E53
+void RegionManager_LoadRegions(void); // 0x004A4EEC
+int RegionManager_GetLocalizedDesc(CString *outStr, int16_t *outLoc, CLocation *inLoc1, CLocation *inLoc2); // 0x004A5164
+void RegionManager_SearchByPrefix(CResList *outList, CLocation *loc, const char *prefix); // 0x004A5620
+uintptr_t *RegionGrid_SearchTag(CVector *list, const char *tag); // 0x004A56FD
+int RegionManager_inJusticeRegion(int16_t x, int16_t y, int16_t z); // 0x004A5762
+int RegionManager_isGuardedRegion(int16_t x, int16_t y, int16_t z); // 0x004A5848
+int RegionManager_IsInRegion(CLocation *loc, const char *prefix); // 0x004A58F4
+int RegionManager_isInCityRegion(int16_t x, int16_t y, int16_t z); // 0x004A599F
+void RegionManager_FindLVNRegion(CResManager *rm, int startX, int startY, int endX, int endY, char *outBuf, int maxLen); // 0x004A5A4B
+int RegionManager_isHousingOkay(int16_t x, int16_t y, int16_t z, int flag); // 0x004A5BBA
+int RegionManager_areSpellsOkay(int16_t x, int16_t y, int16_t z); // 0x004A5DF4
+int RegionManager_IsInSpecialArea(CLocation *loc); // 0x004A5EA0
+void RegionManager_AllocGrid(void); // 0x004A5FC3
+CRegion *CRegion_ScalarDelete(CRegion *this, int flag); // 0x004A6140
+CRegionGrid *CRegionGrid_Constructor(CRegionGrid *this, int xMin, int yMin, int xMax, int yMax, int shift); // 0x004A6170
+void CRegionGrid_ClearAll(CRegionGrid *grid); // 0x004A62F0
+void CRegionGrid_Populate(CRegionGrid *grid, CVector *outList, CLocation *loc); // 0x004A6370
+void CRegionGrid_InsertRegion(CRegionGrid *this, CRegion *region, int x, int y, int xEnd, int yEnd); // 0x004A6EA0
+void OperatorDelete(void *ptr); // 0x004E8110
+void *OperatorNew(uint32_t size); // 0x004E84C0
+void Noop_4A3E28(void *player, const char *valueBuf, int param); // 0x004A3E28
+
+#endif /* REGION_H_ */
+
+
+=== region.c ===
+[no switches or define groups found]
+
+=== location.h ===
+#ifndef LOCATION_H_
+#define LOCATION_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CLocation CLocation;
+
+/*
+ * World coordinate triple (6 bytes). Embedded at CEntity+0x0A on every
+ * entity; x,y are world-tile unsigned, z is signed altitude.
+ */
+struct CLocation {
+	uint16_t x; // 0x00
+	uint16_t y; // 0x02
+	int16_t z;  // 0x04
+};
+
+int Location_Distance2D(int16_t x1, int16_t y1, int16_t x2, int16_t y2); // 0x00401760
+CLocation *CLocation_Constructor3D(CLocation *this, int16_t x, int16_t y, int16_t z); // 0x004017A0
+int Location_DistanceTo2D(CLocation *a, CLocation *b); // 0x004017D0
+int CLocation_Magnitude2D(CLocation *delta); // 0x00401800
+int CLocation_SquaredMagnitude2D(CLocation *delta); // 0x00401830
+int Location_Distance3D(int16_t x1, int16_t y1, int16_t z1, int16_t x2, int16_t y2, int16_t z2); // 0x00401860
+int Location_DistanceTo3D(CLocation *a, CLocation *b); // 0x004018B0
+int CLocation_Magnitude3D(CLocation *delta); // 0x004018E0
+int CLocation_SquaredMagnitude3D(CLocation *delta); // 0x00401910
+void CLocation_Init(CLocation *loc); // 0x00420D70
+int CLocation_ChebyshevDistance(CLocation *a, CLocation *b); // 0x00420EC0
+int CLocation_IsNearXYZ(CLocation *a, CLocation *b); // 0x00421010
+int CLocation_IsEqualXY(CLocation *a, CLocation *b); // 0x004210D0
+int CLocation_IsEqualXYZ(CLocation *a, CLocation *b); // 0x00421120
+int CLocation_ChebyshevMagnitude(CLocation *delta); // 0x00446990
+int Location_WrappedChebyshevDistance(CLocation *a, CLocation *b); // 0x004469F0
+CLocation *CLocation_AddWrapped(CLocation *this, CLocation *dst, CLocation *delta); // 0x0044D7A0
+CLocation *CLocation_ComputeDelta(CLocation *src, CLocation *outDelta, CLocation *dst); // 0x0044D8E9
+CLocation *CLocation_CopyConstruct(CLocation *loc, CLocation *source); // 0x00461F50
+void CLocation_Invalidate(CLocation *loc); // 0x004674D0
+void CLocation_CopyFrom(CLocation *dst, CLocation *src); // 0x004697F7
+void CLocation_Set(CLocation *loc, int16_t x, int16_t y, int16_t z); // 0x0046982C
+void CLocation_MoveDir(CLocation *loc, int dir); // 0x004698A5
+void CLocation_DecrY(CLocation *loc); // 0x00469987
+void CLocation_IncrY(CLocation *loc); // 0x004699C9
+void CLocation_IncrX(CLocation *loc); // 0x00469A0D
+void CLocation_DecrX(CLocation *loc); // 0x00469A5D
+int CLocation_IsInvalid(CLocation *loc); // 0x004843B0
+int CLocation_NotEqual(CLocation *loc, CLocation *other); // 0x0049DB70
+int DistBetween(CLocation *a, CLocation *b); // 0x004A8C1C
+
+#endif /* LOCATION_H_ */
+
+
+=== world.c (switch statements) ===
+// world.c lines 145-178:
+CWorld_InitDecay(int mode)
+{
+	g_DecayScanPos = 0;
+	switch (mode) {
+	case 0:
+		g_DecayInterval = 1;
+		g_DecayBucketsPerTick = 4;
+		g_DecayHomeRate = 0x70;
+		g_DecayIncrement = 0x70;
+		g_DecayMax = 0xFA;
+		break;
+	case 1:
+		g_DecayInterval = 1;
+		g_DecayBucketsPerTick = 0x6D;
+		g_DecayMax = 0x48;
+		g_DecayHomeRate = 0x12;
+		g_DecayIncrement = 1;
+		break;
+	case 3:
+		g_DecayInterval = 1;
+		g_DecayBucketsPerTick = 0x4000;
+		g_DecayMax = 3;
+		g_DecayHomeRate = 1;
+		g_DecayIncrement = 1;
+		break;
+	default:
+		g_DecayInterval = 0;
+		g_DecayBucketsPerTick = 0;
+		g_DecayMax = 0xFF;
+		g_DecayHomeRate = 0;
+		g_DecayIncrement = 0;
+		break;
+	}
+}
+

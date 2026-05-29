@@ -1,0 +1,1073 @@
+You are analyzing decompiled C source code from the Ultima Online demo server (June 1998, binary "ouo"). This is reverse-engineered code — integer constants that were originally enums lost their names during decompilation.
+
+Your task: identify ALL integer constants that clearly belong to a named enum — i.e. discrete values forming a logical named set. Prioritise switch-statement cases, then #define sequences, then magic integers in comparisons.
+
+**ALREADY DEFINED — skip these entirely:**
+- EntityTypeTag (ETYPE_ITEM=1, ETYPE_CONTAINER=2, ETYPE_WEAPON=3, ETYPE_MOBILE=4, ETYPE_NPC=5, ETYPE_PLAYER=6, ETYPE_SHOPKEEPER=7, ETYPE_GUARD=12, ETYPE_MULTI=8, ETYPE_EGG=9, ETYPE_SIGNPOST=10, ETYPE_BBOARD=11)
+- EventType (in entity.h)
+- AccountFlag bitmask (in account.h)
+- ItemFlag bitmask (in item.h)
+- FeatureFlag bitmask (in feature.h)
+- MobileFlag bitmask (in mobile.h)
+- PlayerFlag bitmask (in player.h)
+- TileFlag, LandTileFlag, TerrainTileFlag bitmasks (in terrain.h)
+- CipherType, GameCipher, Protocol (in version.h)
+- PacketType_* — inbound opcodes (in packet_handler.h)
+- TIMER_EVENT_* #defines (in timer.h) — these SHOULD become an enum, note that
+- VT_* #defines in vtable.h — vtable byte offsets, keep as #define
+
+**DO NOT include:**
+- Bitmask / flag values (those are bit-OR'd together, not mutually exclusive)
+- Sizes, counts, buffer lengths, array dimensions
+- Version numbers, magic file signatures
+- Crypto constants
+
+**OUTPUT FORMAT — output ONLY markdown, nothing else:**
+
+For each enum candidate:
+
+## CandidateName
+**Source:** file.c:line-range
+**Usage:** one-line description of what this discriminates
+**Confidence:** high | medium | low
+
+| Member | Value | Notes |
+|--------|-------|-------|
+| MEMBER_A | 0 | brief context |
+| MEMBER_B | 1 | brief context |
+
+---
+
+If a section has no new candidates: write *No new enum candidates.*
+
+**THIS GROUP FOCUS:** Timer events (TIMER_EVENT_* already as #defines — propose as enum), gamecentmon event types, gmedit command codes, trade states, help-queue node types, magic spell IDs if numbered.
+
+=== timer.h ===
+#ifndef TIMER_H_
+#define TIMER_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CItem CItem;
+/*
+ * Per-entity timer node (20 bytes), allocated 0x400 at a time from the
+ * free list at 0x0063F81C. Linked through CItem.timerHead (entity+0x1C);
+ * expired nodes dispatch via the 21-entry table at 0x00613C18.
+ */
+__extension__ typedef struct TimerNode TimerNode;
+struct TimerNode {
+	int countdown;   // +0x00 (ticks until expiry)
+	int timerType;   // +0x04 (callback ID / extra param)
+	int eventType;   // +0x08 (dispatch table index)
+#if __SIZEOF_POINTER__ == 8
+	int _pad64;      // 64-bit alignment pad
+#endif
+	char *extraData; // +0x0C (heap-allocated text for speech events)
+	TimerNode *next; // +0x10
+};
+
+/*
+ * Entity-tracking node for the timer system (12 bytes), linked into the
+ * doubly-linked list at 0x0063F814/0x0063F818 to mark which entities
+ * currently own live TimerNodes.
+ */
+__extension__ typedef struct TimerEntityNode TimerEntityNode;
+struct TimerEntityNode {
+	uint32_t serial;       // +0x00
+#if __SIZEOF_POINTER__ == 8
+	uint32_t _pad64;       // 64-bit alignment pad
+#endif
+	TimerEntityNode *next; // +0x04
+	TimerEntityNode *prev; // +0x08
+};
+
+// Event types for ScheduleEvent (0x00436688).
+#define TIMER_EVENT_DELETE            1
+#define TIMER_EVENT_DECAY_CONTAINER   2
+#define TIMER_EVENT_IDLE_DISCONNECT   3
+#define TIMER_EVENT_DOOR_CLOSE        4
+#define TIMER_EVENT_CALLBACK          5
+#define TIMER_EVENT_AI_SCHED_DELETE   6
+#define TIMER_EVENT_SPEECH            7
+#define TIMER_EVENT_VALUELESS_DECAY   8
+#define TIMER_EVENT_ONLINE_CHECK      9
+#define TIMER_EVENT_NPC_TICK          10
+#define TIMER_EVENT_SET_STRING_PROP   11
+#define TIMER_EVENT_WAR_MODE_CLEAR    12
+#define TIMER_EVENT_SET_STRING_DETACH 13
+#define TIMER_EVENT_UNFREEZE          14
+#define TIMER_EVENT_UNSQUELCH         15
+#define TIMER_EVENT_CLR_INVULN        16
+#define TIMER_EVENT_CRIMINAL          0x11
+#define TIMER_EVENT_SET_CHAOS         18
+#define TIMER_EVENT_SET_ORDER         19
+#define TIMER_EVENT_CTRL_TIMEOUT      20
+
+struct CItem;
+
+char *CEntity_SaveTimers(CItem *entity, char *buf, int bufSize); // 0x0043615B
+void CEntity_LoadTimers(CItem *entity, const char *val); // 0x00436261
+void CEntity_RemoveTimer(CItem *entity, int eventType, int timerType); // 0x004363E2
+int CEntity_HasTimerEx(CItem *entity, int eventType, int callbackId); // 0x00436452
+void CEntity_RemoveAllTimers(CItem *entity); // 0x004364AE
+void ScheduleEvent(int delay, uint32_t serial, int eventType, int timerType, intptr_t extraData); // 0x00436688
+void TimerManager_ProcessTimers(void); // 0x004366CF
+void CTimerManager_EnsureTracked(CItem *entity); // 0x0043676C
+
+#endif /* TIMER_H_ */
+
+
+=== gmedit.h ===
+#ifndef GMEDIT_H_
+#define GMEDIT_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CPlayer CPlayer;
+__extension__ typedef struct CRegion CRegion;
+void SendReadOnlyError(CPlayer *player, const char *name); // 0x004D64E0
+int SetTerrainTile(intptr_t mode, int x, int y, int tileID, int elevation); // 0x004D653F
+int SetTerrSingle(intptr_t mode, int x, int y, int tileID, int elevation); // 0x004D66CD
+int StoreHues(CPlayer *player, int hueIndex, uint16_t *colors, uint16_t startColor, uint16_t endColor, char *name); // 0x004D6841
+int ArtTile_WriteEntry(CPlayer *player, int artId, int dataLen, uint8_t *data); // 0x004D6AF6
+int StoreLandTileData(CPlayer *player, int tileIndex, uint32_t flags, uint16_t textureID, char *name); // 0x004D6C1F
+int StoreItemTileData(CPlayer *player, int itemIndex, uint32_t flags, uint8_t weight, uint8_t layer, uint32_t miscData, uint16_t value1, uint16_t value2, uint16_t height,
+        uint8_t quantity, char *name); // 0x004D6D1B
+int AnimData_UpdateEntry(CPlayer *player, int animIndex, uint8_t *data); // 0x004D6E92
+int MapBlock_ReadEntry(CPlayer *player, CRegion *region); // 0x004D716B
+void World_SuppressUpdates(void); // 0x004D721C
+void World_RestoreUpdates(void); // 0x004D7238
+
+#endif /* GMEDIT_H_ */
+
+
+=== gmedit.c ===
+[no switches or define groups found]
+
+=== scommand.h ===
+#ifndef SCOMMAND_H_
+#define SCOMMAND_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct SCommandManager SCommandManager;
+__extension__ typedef struct SCommandEntry SCommandEntry;
+
+/*
+ * Singleton .command dispatcher at g_SCommandManager (0x00699910).
+ * Just a vtable slot in the binary.
+ */
+struct SCommandManager {
+	uintptr_t *vtable;      // +0x00
+};
+
+/*
+ * One row of the static .command table at g_SCommandTable
+ * (0x0063F968).
+ */
+struct SCommandEntry {
+	char *name;
+	int (*handler)(CItem *player, uint32_t serial, char *args, int len);
+};
+
+void SCommandManager_Constructor(SCommandManager *mgr); // 0x00447420
+char *GetValue(char *line, char *key); // 0x0044744B
+char *ObjVar_ParseToken(const char *input, char *output); // 0x00447512
+char *SCommand_ParseToken(char *input, char *output); // 0x004475AB
+void SCommandManager_Execute(SCommandManager *mgr, CItem *mob, uint32_t serial, char *text, int extra); // 0x0044791F
+
+#endif /* SCOMMAND_H_ */
+
+
+=== scommand.c ===
+[no switches or define groups found]
+
+=== magicfactory.h ===
+#ifndef MAGICFACTORY_H_
+#define MAGICFACTORY_H_
+
+#include <stdint.h>
+
+#include "resbank.h"
+
+__extension__ typedef struct CEffectTableEntry CEffectTableEntry;
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CItemEffectDef CItemEffectDef;
+__extension__ typedef struct CMagicItemFactory CMagicItemFactory;
+__extension__ typedef struct CMagicItemList CMagicItemList;
+__extension__ typedef struct CNamedProperty CNamedProperty;
+__extension__ typedef struct CSmartPtr CSmartPtr;
+__extension__ typedef struct CString CString;
+__extension__ typedef struct CStringList CStringList;
+
+/*
+ * One named property or effect the magic-item factory can attach to
+ * an item (0x50 bytes). minVal/maxVal default to -1 meaning unset.
+ */
+struct CItemEffectDef {
+	CString name;           // 0x00
+	CString category;       // 0x10
+	CString subcat;         // 0x20
+	int minVal;             // 0x30
+	int maxVal;             // 0x34
+	CResList sublist1;      // 0x38
+	CResList sublist2;      // 0x44
+};
+
+/*
+ * Weighted effect-table row used during magic-item generation
+ * (0x2C bytes).
+ */
+struct CEffectTableEntry {
+	int type;               // 0x00
+#if __SIZEOF_POINTER__ == 8
+	int _pad64;             // 64-bit alignment pad
+#endif
+	CString name;           // 0x04
+	CStringList entries;    // 0x14
+	int weight;             // 0x24
+	int direction;          // 0x28 - init 1
+};
+
+/*
+ * Small named value slot (0x18 bytes) used by the factory's property
+ * lists.
+ */
+struct CNamedProperty {
+	CString name;           // 0x00
+	uint32_t field_10;      // 0x10
+	uint32_t field_14;      // 0x14
+};
+
+/*
+ * Singleton magic-item factory at g_MagicItemFactory (0x00697A50,
+ * 0x884 bytes). Holds the four CResManager banks that drive item
+ * generation plus global effect-ID bounds.
+ */
+struct CMagicItemFactory {
+	CResList globalScripts;  // 0x000
+	CResList itemList;       // 0x00C
+	CResManager includeRM;   // 0x018
+	CResManager keysRM;      // 0x230
+	CResManager propsRM;     // 0x448
+	CResManager effectTblRM; // 0x660
+	int minEffectId;         // 0x878 - init -1
+	int maxEffectId;         // 0x87C - init -1
+	int debugFlag;           // 0x880
+};
+
+void CMagicItemFactory_Constructor(CMagicItemFactory *factory); // 0x004384E0
+int CMagicItemFactory_ExecuteScript(CMagicItemFactory *factory, CString *buf); // 0x0043B6BC
+int CMagicItemFactory_Create(CMagicItemList *magicList, int minLevel, int maxLevel, void *searchCtx, int forceThreshold, int maxEffects); // 0x0043D10D
+int CMagicItemFactory_AttachGlobalScripts(CMagicItemFactory *factory, CItem *entity); // 0x0043D4CE
+CItemEffectDef *CItemEffectDef_ScalarDelete(CItemEffectDef *def, int flags); // 0x0043D550
+CEffectTableEntry *CEffectTableEntry_ConstructorWeight(CEffectTableEntry *this, int weight); // 0x0043F360
+CEffectTableEntry *CEffectTableEntry_ScalarDeleteE(CEffectTableEntry *this, int flags); // 0x00441C20
+void *CString_ScalarDelete_MF(CString *this, int flags); // 0x00466EA0
+void *SmartPtr_CString_ScalarDelete(CSmartPtr *this, int flags); // 0x00466FA0
+
+#endif /* MAGICFACTORY_H_ */
+
+
+=== magicfactory.c ===
+[no switches or define groups found]
+
+=== magiclist.h ===
+#ifndef MAGICLIST_H_
+#define MAGICLIST_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CEffectTableEntry CEffectTableEntry;
+__extension__ typedef struct CItem CItem;
+
+/*
+ * Name/weight payload stored in a CMagicItemList (0x14 bytes).
+ */
+__extension__ typedef struct CMagicItemListNode CMagicItemListNode;
+struct CMagicItemListNode {
+	CString str;    // 0x00
+	int value;      // 0x10
+};
+
+/*
+ * CResList of CMagicItemListNode entries with the running result item
+ * that the factory is building (0x18 bytes).
+ */
+__extension__ typedef struct CMagicItemList CMagicItemList;
+struct CMagicItemList {
+	CResList list;          // 0x00
+	uint32_t mlCount;       // 0x0C
+	uint16_t itemId;        // 0x10
+	uint16_t pad;           // 0x12
+	uint32_t result;        // 0x14
+};
+
+CMagicItemListNode *CMagicItemListNode_SetData(CMagicItemListNode *node, CMagicItemListNode *src); // 0x00440420
+CEffectTableEntry *CEffectTableEntry_Constructor(CEffectTableEntry *this); // 0x00466211
+CMagicItemListNode *CMagicItemListNode_CopyConstructor(CMagicItemListNode *node, CMagicItemListNode *src); // 0x004662DB
+void CMagicItemList_Constructor(CMagicItemList *obj); // 0x00466303
+void CMagicItemList_Destructor(CMagicItemList *obj); // 0x00466390
+CItem *CMagicItemList_GetResult(CMagicItemList *obj); // 0x004663D3
+void CMagicItemList_AddItem(CMagicItemList *obj, CItem *entity); // 0x00466612
+void SmartPtr_Destructor_CString(CSmartPtr *self); // 0x00466FD0
+
+#endif /* MAGICLIST_H_ */
+
+
+=== magiclist.c ===
+[no switches or define groups found]
+
+=== gamecentmon.h ===
+#ifndef GAMECENTMON_H_
+#define GAMECENTMON_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CPlayer CPlayer;
+void GameCentMon_TickAllNPCs(void); // 0x004B37D1
+void GameCentMon_TickTemplateChains(int templateId); // 0x004B3AC9
+int GameCentMon_CalcZ(int x, int y); // 0x004B79BE
+void HandlePacket_GameCentMon(CPlayer *this, uint8_t *buf); // 0x004B7B47
+void LoadAll_LVNData(void); // 0x004B8241
+void GameCentMon_CheckTimeout(void); // 0x004B8750
+void GameCentMon_BroadcastEvent(char *data, int len); // 0x004B8B25
+
+#endif /* GAMECENTMON_H_ */
+
+
+=== gamecentmon.c (switch statements) ===
+// gamecentmon.c lines 317-410:
+		static const uint8_t byteTable[18] = { 0, 1, 2, 2, 2, 2, 2, 3, 4, 10, 5, 10, 6, 10, 7, 8, 10, 9 };
+		int caseIndex = byteTable[switchIndex];
+
+		switch (caseIndex) {
+		case 9:
+			broadcastBuf[0] = (int32_t)this->mobile.container.item.serial;
+			broadcastBuf[1] = 9;
+			broadcastBuf[2] = 0;
+			GameCentMon_BroadcastEvent((char *)broadcastBuf, 0xC);
+			break;
+
+		case 4:
+			broadcastBuf[0] = (int32_t)this->mobile.container.item.serial;
+			broadcastBuf[1] = 1;
+			broadcastBuf[2] = 0;
+			GameCentMon_BroadcastEvent((char *)broadcastBuf, 0xC);
+			break;
+
+		case 8:
+			broadcastBuf[0] = (int32_t)this->mobile.container.item.serial;
+			broadcastBuf[1] = 8;
+			broadcastBuf[2] = 0;
+			GameCentMon_BroadcastEvent((char *)broadcastBuf, 0xC);
+			break;
+
+		case 7:
+			broadcastBuf[0] = (int32_t)this->mobile.container.item.serial;
+			broadcastBuf[1] = 7;
+			broadcastBuf[2] = 0;
+			GameCentMon_BroadcastEvent((char *)broadcastBuf, 0xC);
+			break;
+
+		case 6: {
+			numDwords = (int)(dataLen & 0xFFFF) / 4;
+			readCur = dataPtr;
+			writeCur = dataPtr;
+			for (i = 0; i < numDwords; i++) {
+				int32_t val = ReadInt32LE(&readCur);
+				*(int32_t *)writeCur = val;
+				writeCur += 4;
+			}
+			*(int32_t *)dataPtr = (int32_t)this->mobile.container.item.serial;
+			*(int32_t *)(dataPtr + 4) = 4;
+			*(int32_t *)(dataPtr + 8) = 0;
+			GameCentMon_BroadcastEvent(dataPtr, dataLen & 0xFFFF);
+			break;
+		}
+
+		case 5:
+			broadcastBuf[0] = (int32_t)this->mobile.container.item.serial;
+			broadcastBuf[1] = 2;
+			broadcastBuf[2] = 0;
+			GameCentMon_BroadcastEvent((char *)broadcastBuf, 0xC);
+			broadcastBuf[1] = 6;
+			GameCentMon_BroadcastEvent((char *)broadcastBuf, 0xC);
+			break;
+
+		case 3:
+			if ((param1 & 0xFFFF) == 0xFF) {
+				GameCentMon_DeselectTarget(this);
+			} else {
+				GameCentMon_SelectTarget(this, param1 & 0xFFFF);
+			}
+			break;
+
+		case 1: {
+			readCur = data;
+			teleX = ReadInt16LE(&readCur);
+			teleY = ReadInt16LE(&readCur);
+
+			CLocation_Init(&teleLoc);
+			CLocation_Set(&teleLoc, teleX, teleY, (int16_t)GameCentMon_CalcZ(teleX & 0xFFFF, teleY & 0xFFFF));
+
+			if (CBlockManager_IsValidCoord(&g_SpatialGrid, (int)(int16_t)teleLoc.x, (int)(int16_t)teleLoc.y)) {
+				((void (*)(CItem *))VT_FN(&this->mobile.container.item, VT_HIDE))((CItem *)this);
+				((void (*)(CItem *, CLocation *))VT_FN(&this->mobile.container.item, VT_DROP_AT_FEET))((CItem *)this, &teleLoc);
+			}
+			break;
+		}
+
+		case 2:
+		case 0: {
+			int32_t allBuf[3];
+			allBuf[0] = (int32_t)this->mobile.container.item.serial;
+			allBuf[1] = subtype & 0xFF;
+			allBuf[2] = 0;
+			GameCentMon_BroadcastAll((char *)allBuf, 0xC);
+			break;
+		}
+
+		default:
+			break;
+		}
+	}
+
+---
+// gamecentmon.c lines 498-591:
+	cursorSave = buf;
+	flag = 1;
+
+	switch (eventType - 1) {
+	case 2: // Event 3: enable spawning.
+		g_SpawnEnabled = 1;
+		return;
+
+	case 3: // Event 4: disable spawning.
+		g_SpawnEnabled = 0;
+		return;
+
+	case 4: // Event 5: clear initial-spawn flag.
+		g_IsInitialSpawn = 0;
+		return;
+
+	case 5: // Event 6: set initial-spawn flag.
+		g_IsInitialSpawn = 1;
+		return;
+
+	case 6: // Event 7: tick all NPCs.
+		GameCentMon_TickAllNPCs();
+		return;
+
+	case 0: { // Event 1: server status response.
+		uint16_t pcTickCount;
+		uint16_t timingVal1;
+		uint16_t timingVal2;
+		uint16_t playerCount;
+		CPlayer *p;
+
+		eventType = 0;
+		GameCentMon_SetVersion(*(uint32_t *)(cursor + 8));
+
+		*(uint8_t *)cursorOut = (uint8_t)g_gcmVersion;
+		cursorOut++;
+
+		*(uint8_t *)cursorOut = (uint8_t)g_SpawnEnabled;
+		cursorOut++;
+
+		*(uint8_t *)cursorOut = (uint8_t)g_IsInitialSpawn;
+		cursorOut++;
+
+		{
+			int nameLen = strlen(g_LVNDestBuf) + 1;
+			*(uint8_t *)cursorOut = (uint8_t)nameLen;
+			cursorOut++;
+			memcpy(cursorOut, g_LVNDestBuf, nameLen);
+			cursorOut += nameLen;
+		}
+
+		pcTickCount = (uint16_t)GameCentMon_GetPlayerCount();
+
+		timingVal1 = (uint16_t)g_TimingField9EC;
+		if ((int32_t)g_TimingField9EC > 0xFFFF)
+			timingVal1 = 0xFFFF;
+
+		timingVal2 = (uint16_t)g_TimingField9F0;
+		if ((int32_t)g_TimingField9F0 > 0xFFFF)
+			timingVal2 = 0xFFFF;
+
+		cursorSave = cursorOut;
+		playerCount = 0;
+		for (p = g_PlayerList.head; p != NULL; p = p->next) {
+			if (p->mobile.container.item.resourceEntity.entity.removedFromWorld != 0)
+				continue;
+			playerCount++;
+		}
+
+		WriteInt16LE(&cursorSave, (int16_t)playerCount);
+		WriteInt16LE(&cursorSave, (int16_t)g_NPCCount);
+		WriteInt16LE(&cursorSave, (int16_t)g_mapStartX);
+		WriteInt16LE(&cursorSave, (int16_t)g_mapStartY);
+		{
+			int32_t mapEndX = g_mapStartX + g_mapWidth;
+			WriteInt16LE(&cursorSave, (int16_t)mapEndX);
+		}
+		{
+			int32_t mapEndY = g_mapStartY + g_mapHeight;
+			WriteInt16LE(&cursorSave, (int16_t)mapEndY);
+		}
+		WriteInt16LE(&cursorSave, (int16_t)pcTickCount);
+		WriteInt16LE(&cursorSave, (int16_t)timingVal1);
+		WriteInt16LE(&cursorSave, (int16_t)timingVal2);
+
+		cursorOut = cursorSave;
+		break;
+	}
+
+	case 1:
+	default:
+		break;
+	}
+
+
+---
+// gamecentmon.c lines 819-988:
+	savedCursorOut = buf;
+	flag = 0;
+
+	switch (eventType - 1) {
+	case 10: { // Event 11: set NPC AI timer reset.
+		uint32_t val = *(uint32_t *)cursor;
+		cursor += 4;
+		g_npcAITimerReset = val;
+		break;
+	}
+
+	case 9: { // Event 10: tick template chain.
+		int32_t templateId = *(int32_t *)cursor;
+		cursor += 4;
+		GameCentMon_TickTemplateChains(templateId);
+		break;
+	}
+
+	case 8: // Event 9: reload templates.
+		CTemplateManager_Shutdown();
+		CTemplateManager_startup();
+		break;
+
+	case 7: // Event 8: reset decay.
+		GameCentMon_ResetDecay();
+		break;
+
+	case 6: // Event 7: rebuild spawn entries.
+		BuildSpawnEntries();
+		break;
+
+	case 4: { // Event 5: spawn-data passthrough.
+		int32_t copyLen;
+		eventType = 0xB;
+		flag = thirdArg;
+		copyLen = flag * 12;
+		memcpy(cursorOut, data, copyLen);
+		cursorOut += copyLen;
+		goto send_response;
+	}
+
+	case 5: // Event 6: ack with empty 0xC payload.
+		eventType = 0xC;
+		flag = 0xFFFF;
+		cursorOut++;
+		goto send_response;
+
+	case 3: { // Event 4: resource region template update.
+		uint32_t regionId = *(uint32_t *)cursor;
+		cursor += 4;
+		if (regionId != g_gcmVersion)
+			break;
+		{
+			int32_t regionIndex = *(int32_t *)cursor;
+			cursor += 4;
+			if (regionIndex >= g_ResBankManager.regionCount)
+				break;
+			{
+				CResBankRegion *region = g_ResBankManager.hashTable[regionIndex];
+				int32_t numTemplates = *(int32_t *)cursor;
+				cursor += 4;
+				int32_t dataBytes = numTemplates * 4;
+				int32_t i;
+				for (i = 0; i < numTemplates; i++) {
+					int32_t val = *(int32_t *)cursor;
+					CResBankRegion_SetTemplate(region, i, val);
+					cursor += 4;
+				}
+				memcpy(region->maxSpawns, cursor, dataBytes);
+				region->nospawn = 1;
+
+				eventType = 0xE;
+				flag = thirdArg;
+				cursorOut = buf;
+				WriteInt32LE(&cursorOut, regionIndex);
+				goto send_response;
+			}
+		}
+	}
+
+	case 2: // Event 3: clear GCM state.
+		g_gcmState = 0;
+		break;
+
+	case 1: { // Event 2: entity list query.
+		GCMEntityListBuilder entityBuilder;
+		char entityBuf[0x202C];
+		GameCentMon_BuildEntityList(&entityBuilder, entityBuf, serial);
+		eventType = 0xC;
+		flag = thirdArg;
+		cursorOut = buf;
+		cursorOut++;
+		goto send_response;
+	}
+
+	case 0: { // Event 1: full resource region broadcast.
+		int regionCount;
+		int regionIdx;
+
+		if (g_gcmState == 0)
+			g_gcmState = 2;
+
+		regionCount = g_ResourceTypeCount;
+
+		for (regionIdx = 0; regionIdx < g_ResBankManager.regionCount; regionIdx++) {
+			char nameBuf[256];
+			int nameLen;
+			CResBankRegion *region;
+			int resIdx;
+			int32_t *maxSpawnPtr;
+
+			cursorOut = buf;
+			region = g_ResBankManager.hashTable[regionIdx];
+
+			strcpy(nameBuf, "Unknown?");
+			if (strlen(nameBuf) > 6)
+				nameBuf[6] = '\0';
+			strcat(nameBuf, "+");
+			strcat(nameBuf, region->name + 0);
+			nameLen = strlen(nameBuf) + 1;
+
+			*(uint8_t *)cursorOut = (uint8_t)nameLen;
+			cursorOut++;
+			memcpy(cursorOut, nameBuf, nameLen);
+			cursorOut += nameLen;
+			savedCursorOut = cursorOut;
+
+			WriteInt32LE(&savedCursorOut, region->x1);
+			WriteInt32LE(&savedCursorOut, region->y1);
+			WriteInt32LE(&savedCursorOut, region->x2);
+			WriteInt32LE(&savedCursorOut, region->y2);
+			WriteInt32LE(&savedCursorOut, (int32_t)region->nospawn);
+			WriteInt32LE(&savedCursorOut, regionCount);
+			WriteInt32LE(&savedCursorOut, regionIdx);
+			WriteInt32LE(&savedCursorOut, thirdArg);
+
+			for (resIdx = 0; resIdx < regionCount; resIdx++) {
+				int32_t val = CResBankRegion_GetQuantity(region, resIdx);
+				WriteInt32LE(&savedCursorOut, val);
+			}
+
+			maxSpawnPtr = region->maxSpawns;
+			for (resIdx = 0; resIdx < regionCount; resIdx++) {
+				WriteInt32LE(&savedCursorOut, *maxSpawnPtr);
+				maxSpawnPtr++;
+			}
+
+			cursorOut = savedCursorOut;
+			dataLen = cursorOut - buf;
+
+			BuildGameCentMonResponse(responseBuf, 9, 0, buf, dataLen);
+			entity = CWorld_FindBySerial(g_World, serial);
+			if (entity == NULL)
+				continue;
+			if (!VT_IsPlayer(entity))
+				continue;
+			SendToClient(entity, responseBuf, -1);
+		}
+
+		eventType = 0xA;
+		flag = thirdArg;
+		cursorOut = buf;
+		cursorOut++;
+		goto send_response;
+	}
+
+	default:
+		break;
+	}
+
+
+=== help_queue.c (switch statements) ===
+// help_queue.c lines 491-794:
+{
+	CMobile *mob = (CMobile *)target;
+
+	switch (type) {
+	case SET_STR:
+		if (hasValue && value >= 1 && value <= 200) {
+			mob->baseStr = (uint16_t)value;
+			CMobile_SetMaxHP(mob, value);
+			CMobile_SetHP(mob, value);
+			snprintf(outMsg, outMsgSize, "STR set to %d, HP=%d/%d", value, value, value);
+		} else if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "STR=%d", mob->baseStr);
+		} else {
+			snprintf(outMsg, outMsgSize, "Value must be 1-200");
+		}
+		return;
+	case SET_DEX:
+		if (hasValue && value >= 1 && value <= 200) {
+			mob->baseDex = (uint16_t)value;
+			CMobile_SetMaxStamina(mob, value);
+			CMobile_SetStamina(mob, value);
+			snprintf(outMsg, outMsgSize, "DEX set to %d, Stam=%d/%d", value, value, value);
+		} else if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "DEX=%d", mob->baseDex);
+		} else {
+			snprintf(outMsg, outMsgSize, "Value must be 1-200");
+		}
+		return;
+	case SET_INT:
+		if (hasValue && value >= 1 && value <= 200) {
+			mob->baseInt = (uint16_t)value;
+			CMobile_SetMaxMana(mob, value);
+			CMobile_SetMana(mob, value);
+			snprintf(outMsg, outMsgSize, "INT set to %d, Mana=%d/%d", value, value, value);
+		} else if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "INT=%d", mob->baseInt);
+		} else {
+			snprintf(outMsg, outMsgSize, "Value must be 1-200");
+		}
+		return;
+	case SET_HITS:
+		if (hasValue && value >= 0 && value <= (int)mob->maxHp) {
+			CMobile_SetHP(mob, value);
+			snprintf(outMsg, outMsgSize, "HP set to %d/%d", value, mob->maxHp);
+		} else if (!hasValue) {
+			CMobile_SetHP(mob, (int)mob->maxHp);
+			snprintf(outMsg, outMsgSize, "HP refilled to %d/%d", mob->maxHp, mob->maxHp);
+		} else {
+			snprintf(outMsg, outMsgSize, "Value must be 0-%d", mob->maxHp);
+		}
+		return;
+	case SET_MANA:
+		if (hasValue && value >= 0 && value <= (int)mob->maxMana) {
+			CMobile_SetMana(mob, value);
+			snprintf(outMsg, outMsgSize, "Mana set to %d/%d", value, mob->maxMana);
+		} else if (!hasValue) {
+			CMobile_SetMana(mob, (int)mob->maxMana);
+			snprintf(outMsg, outMsgSize, "Mana refilled to %d/%d", mob->maxMana, mob->maxMana);
+		} else {
+			snprintf(outMsg, outMsgSize, "Value must be 0-%d", mob->maxMana);
+		}
+		return;
+	case SET_STAM:
+		if (hasValue && value >= 0 && value <= (int)mob->maxStamina) {
+			CMobile_SetStamina(mob, value);
+			snprintf(outMsg, outMsgSize, "Stam set to %d/%d", value, mob->maxStamina);
+		} else if (!hasValue) {
+			CMobile_SetStamina(mob, (int)mob->maxStamina);
+			snprintf(outMsg, outMsgSize, "Stam refilled to %d/%d", mob->maxStamina, mob->maxStamina);
+		} else {
+			snprintf(outMsg, outMsgSize, "Value must be 0-%d", mob->maxStamina);
+		}
+		return;
+	case SET_FAME:
+		if (hasValue && value >= 0 && value <= 20000) {
+			CMobile_SetFame(mob, (int16_t)value);
+			snprintf(outMsg, outMsgSize, "Fame set to %d", value);
+		} else if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Fame=%d", mob->fame);
+		} else {
+			snprintf(outMsg, outMsgSize, "Value must be 0-20000");
+		}
+		return;
+	case SET_KARMA:
+		if (hasValue && value >= -20000 && value <= 20000) {
+			CMobile_SetKarma(mob, (int16_t)value);
+			snprintf(outMsg, outMsgSize, "Karma set to %d", value);
+		} else if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Karma=%d", mob->karma);
+		} else {
+			snprintf(outMsg, outMsgSize, "Value must be -20000 to 20000");
+		}
+		return;
+	case SET_SKILL:
+		if (hasValue && value >= 0 && value <= 1000 && skillId >= 0 && skillId < MAX_SKILLS) {
+			CMobile_SetSkill(mob, (int8_t)skillId, (uint16_t)value);
+			CSkillManager_SendSkillUpdate(mob, (int8_t)skillId);
+			snprintf(outMsg, outMsgSize, "Skill %d set to %d", skillId, value);
+		} else {
+			snprintf(outMsg, outMsgSize, "Invalid skill/value");
+		}
+		return;
+	case SET_ALL_SKILLS:
+		if (hasValue && value >= 0 && value <= 1000) {
+			int i;
+			int numSkills = CSkillManager_GetMaxSkills(&g_SkillManager);
+			for (i = 0; i < numSkills; i++)
+				CMobile_SetSkill(mob, (int8_t)i, (uint16_t)value);
+			CSkillManager_SendSkillList(&g_SkillManager, (CItem *)mob);
+			snprintf(outMsg, outMsgSize, "All skills set to %d", value);
+		} else {
+			snprintf(outMsg, outMsgSize, "Usage: .settarget all VALUE (0-1000)");
+		}
+		return;
+	case SET_MAXHP:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "MaxHP=%d", mob->maxHp);
+			return;
+		}
+		((void (*)(void *, int))VT_FN(target, VT_SET_MAX_HP))(mob, value);
+		snprintf(outMsg, outMsgSize, "MaxHP set to %d", value);
+		return;
+	case SET_MAXMANA:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "MaxMana=%d", mob->maxMana);
+			return;
+		}
+		((void (*)(void *, int))VT_FN(target, VT_SET_MAX_MANA))(mob, value);
+		snprintf(outMsg, outMsgSize, "MaxMana set to %d", value);
+		return;
+	case SET_MAXSTAM:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "MaxStam=%d", mob->maxStamina);
+			return;
+		}
+		((void (*)(void *, int))VT_FN(target, VT_SET_MAX_STAMINA))(mob, value);
+		snprintf(outMsg, outMsgSize, "MaxStam set to %d", value);
+		return;
+	case SET_STRMOD:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "StrMod=%d", (int)mob->strBonus);
+			return;
+		}
+		((void (*)(void *, int, int16_t))VT_FN(target, VT_SET_STAT_BONUS))(mob, 0, (int16_t)value);
+		snprintf(outMsg, outMsgSize, "StrMod set to %d", value);
+		return;
+	case SET_DEXMOD:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "DexMod=%d", (int)mob->dexBonus);
+			return;
+		}
+		((void (*)(void *, int, int16_t))VT_FN(target, VT_SET_STAT_BONUS))(mob, 1, (int16_t)value);
+		snprintf(outMsg, outMsgSize, "DexMod set to %d", value);
+		return;
+	case SET_INTMOD:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "IntMod=%d", (int)mob->intBonus);
+			return;
+		}
+		((void (*)(void *, int, int16_t))VT_FN(target, VT_SET_STAT_BONUS))(mob, 2, (int16_t)value);
+		snprintf(outMsg, outMsgSize, "IntMod set to %d", value);
+		return;
+	case SET_NOTORIETY:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Noto=%d", mob->notoriety);
+			return;
+		}
+		((void (*)(void *, int))VT_FN(target, VT_SET_NOTORIETY))(mob, value);
+		snprintf(outMsg, outMsgSize, "Noto set to %d", value);
+		return;
+	case SET_HUNGER:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Hunger=%d", mob->hunger);
+			return;
+		}
+		mob->hunger = (uint8_t)value;
+		snprintf(outMsg, outMsgSize, "Hunger set to %d", (int)(uint8_t)value);
+		return;
+	case SET_STOMACH:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Stomach=%d", mob->stomach);
+			return;
+		}
+		mob->stomach = (uint8_t)value;
+		snprintf(outMsg, outMsgSize, "Stomach set to %d", (int)(uint8_t)value);
+		return;
+	case SET_SKILLMOD:
+		if (hasValue && skillId >= 0 && skillId < MAX_SKILLS) {
+			CMobile_SetSkillBonus(mob, (int8_t)skillId, (int16_t)value);
+			CSkillManager_SendSkillUpdate(mob, (int8_t)skillId);
+			snprintf(outMsg, outMsgSize, "SkillMod %d set to %d", skillId, value);
+		} else {
+			snprintf(outMsg, outMsgSize, "Usage: .set skillmod <id|name> <value>");
+		}
+		return;
+	case SET_ATTITUDE:
+		if (!VT_IsNPC(target)) {
+			snprintf(outMsg, outMsgSize, "Not an NPC");
+			return;
+		}
+		if (!hasValue) {
+			CNPC *npc = (CNPC *)target;
+			snprintf(outMsg, outMsgSize, "Attitude=%d", npc->mobile.attackMode);
+			return;
+		}
+		((CNPC *)target)->mobile.attackMode = (uint8_t)value;
+		snprintf(outMsg, outMsgSize, "Attitude set to %d", (int)(uint8_t)value);
+		return;
+	case SET_CHANGEFAME:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Usage: .set cfame <delta>");
+			return;
+		}
+		CMobile_ChangeFame(mob, value);
+		snprintf(outMsg, outMsgSize, "Fame changed by %d, now %d", value, mob->fame);
+		return;
+	case SET_CHANGEKARMA:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Usage: .set ckarma <delta>");
+			return;
+		}
+		CMobile_ChangeKarma(mob, value);
+		snprintf(outMsg, outMsgSize, "Karma changed by %d, now %d", value, mob->karma);
+		return;
+	case SET_NAC:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Usage: .set nac <value>");
+			return;
+		}
+		CMobile_SetBonusAC(mob, value);
+		snprintf(outMsg, outMsgSize, "Natural AC set to %d", value);
+		return;
+	case SET_NWC:
+		if (strArg == NULL || strArg[0] == '\0') {
+			snprintf(outMsg, outMsgSize, "Usage: .set nwc <NdM+K>");
+			return;
+		}
+		{
+			CWeaponDice dice;
+			CDiceRoll_InitParse(&dice, strArg);
+			CMobile_SetArmorRating(mob, &dice);
+			snprintf(outMsg, outMsgSize, "Natural WC set to %s", strArg);
+		}
+		return;
+	case SET_BODY:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Body=0x%04X", target->resourceEntity.entity.bodyType);
+			return;
+		}
+		CEntity_SetBodyType(target, (uint16_t)value);
+		if (!target->resourceEntity.entity.removedFromWorld) {
+			((void (*)(void *))VT_FN(target, VT_HIDE))(target);
+			((void (*)(void *))VT_FN(target, VT_RETURN_TO_TRACKED))(target);
+		}
+		snprintf(outMsg, outMsgSize, "Body set to 0x%04X", (uint16_t)value);
+		return;
+	case SET_PHUE:
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "Hue=0x%04X", target->resourceEntity.entity.color);
+			return;
+		}
+		target->resourceEntity.entity.color = (uint16_t)(value | 0x8000);
+		if (!target->resourceEntity.entity.removedFromWorld) {
+			((void (*)(void *))VT_FN(target, VT_HIDE))(target);
+			((void (*)(void *))VT_FN(target, VT_RETURN_TO_TRACKED))(target);
+		}
+		snprintf(outMsg, outMsgSize, "Partial hue set to 0x%04X", (uint16_t)(value | 0x8000));
+		return;
+	case SET_HOMEX:
+		if (!VT_IsNPC(target)) {
+			snprintf(outMsg, outMsgSize, "Not an NPC");
+			return;
+		}
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "home_x=%d", (int)(int16_t)((CNPC *)target)->homeLoc.x);
+			return;
+		}
+		{
+			CNPC *npc = (CNPC *)target;
+			npc->homeLoc.x = (uint16_t)value;
+			if ((int16_t)npc->homeLoc.z == -1)
+				npc->homeLoc.z = target->resourceEntity.entity.location.z;
+			snprintf(outMsg, outMsgSize, "home_x set to %d", value);
+		}
+		return;
+	case SET_HOMEY:
+		if (!VT_IsNPC(target)) {
+			snprintf(outMsg, outMsgSize, "Not an NPC");
+			return;
+		}
+		if (!hasValue) {
+			snprintf(outMsg, outMsgSize, "home_y=%d", (int)(int16_t)((CNPC *)target)->homeLoc.y);
+			return;
+		}
+		{
+			CNPC *npc = (CNPC *)target;
+			npc->homeLoc.y = (uint16_t)value;
+			if ((int16_t)npc->homeLoc.z == -1)
+				npc->homeLoc.z = target->resourceEntity.entity.location.z;
+			snprintf(outMsg, outMsgSize, "home_y set to %d", value);
+		}
+		return;
+	}
+	snprintf(outMsg, outMsgSize, "Unknown set type");
+
+---
+// help_queue.c lines 4036-4053:
+		TagNode *tag = mgr->head;
+		while (tag != NULL) {
+			const char *tname = tag->name ? tag->name : "?";
+			switch (tag->type) {
+			case 0: // INT
+				snprintf(msg, sizeof(msg), "ObjVar: %s = %d (int)", tname, (int)tag->value);
+				break;
+			case 1: // STRING
+				snprintf(msg, sizeof(msg), "ObjVar: %s = \"%s\" (str)", tname, tag->value ? CString_GetBuffer((void *)(uintptr_t)tag->value) : "");
+				break;
+			case 4: // OBJ
+				snprintf(msg, sizeof(msg), "ObjVar: %s = 0x%08lX (obj)", tname, (unsigned long)tag->value);
+				break;
+			default:
+				snprintf(msg, sizeof(msg), "ObjVar: %s (type=%d)", tname, (int)tag->type);
+				break;
+			}
+			CPlayer_SystemMessage(player, msg);
+
+=== trade.h ===
+#ifndef TRADE_H_
+#define TRADE_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CPlayer CPlayer;
+__extension__ typedef struct CTradeSession CTradeSession;
+
+/*
+ * Active trade between two players (28 bytes). Held in a singly-linked
+ * list off a static head; each side owns a trade container and an accept
+ * flag.
+ */
+struct CTradeSession {
+	CItem *container1;          // +0x00
+	CItem *container2;          // +0x04
+	CPlayer *player1;           // +0x08
+	CPlayer *player2;           // +0x0C
+	uint32_t accept1;           // +0x10
+	uint32_t accept2;           // +0x14
+#if __SIZEOF_POINTER__ == 8
+	uint32_t _pad64;            // 64-bit alignment pad
+#endif
+	struct CTradeSession *next; // +0x18
+};
+
+void CTradeSession_FindOrCreateSession(CTradeSession **listHead, CPlayer *player1, CPlayer *player2, CItem *item); // 0x004D97B2
+CTradeSession *CTradeSession_CreateSession(CTradeSession *this, CPlayer *player1, CPlayer *player2, CItem *item); // 0x004D997A
+void CTradeSession_ReturnItems(CTradeSession *session); // 0x004D9BFE
+void SetTradeAcceptState(CTradeSession *session, uint32_t accept1, uint32_t accept2); // 0x004D9E57
+
+#endif /* TRADE_H_ */
+
+
+=== trade.c ===
+[no switches or define groups found]
+

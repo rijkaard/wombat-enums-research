@@ -1,0 +1,1583 @@
+You are analyzing decompiled C source code from the Ultima Online demo server (June 1998, binary "ouo"). This is reverse-engineered code — integer constants that were originally enums lost their names during decompilation.
+
+Your task: identify ALL integer constants that clearly belong to a named enum — i.e. discrete values forming a logical named set. Prioritise switch-statement cases, then #define sequences, then magic integers in comparisons.
+
+**ALREADY DEFINED — skip these entirely:**
+- EntityTypeTag (ETYPE_ITEM=1, ETYPE_CONTAINER=2, ETYPE_WEAPON=3, ETYPE_MOBILE=4, ETYPE_NPC=5, ETYPE_PLAYER=6, ETYPE_SHOPKEEPER=7, ETYPE_GUARD=12, ETYPE_MULTI=8, ETYPE_EGG=9, ETYPE_SIGNPOST=10, ETYPE_BBOARD=11)
+- EventType (in entity.h)
+- AccountFlag bitmask (in account.h)
+- ItemFlag bitmask (in item.h)
+- FeatureFlag bitmask (in feature.h)
+- MobileFlag bitmask (in mobile.h)
+- PlayerFlag bitmask (in player.h)
+- TileFlag, LandTileFlag, TerrainTileFlag bitmasks (in terrain.h)
+- CipherType, GameCipher, Protocol (in version.h)
+- PacketType_* — inbound opcodes (in packet_handler.h)
+- TIMER_EVENT_* #defines (in timer.h) — these SHOULD become an enum, note that
+- VT_* #defines in vtable.h — vtable byte offsets, keep as #define
+
+**DO NOT include:**
+- Bitmask / flag values (those are bit-OR'd together, not mutually exclusive)
+- Sizes, counts, buffer lengths, array dimensions
+- Version numbers, magic file signatures
+- Crypto constants
+
+**OUTPUT FORMAT — output ONLY markdown, nothing else:**
+
+For each enum candidate:
+
+## CandidateName
+**Source:** file.c:line-range
+**Usage:** one-line description of what this discriminates
+**Confidence:** high | medium | low
+
+| Member | Value | Notes |
+|--------|-------|-------|
+| MEMBER_A | 0 | brief context |
+| MEMBER_B | 1 | brief context |
+
+---
+
+If a section has no new candidates: write *No new enum candidates.*
+
+**THIS GROUP FOCUS:** Resource node types, harvest result codes, resource entity operation types, parent entity type for bankdefs (which entity type owns a resource bank), CEgg transfer semantics.
+
+=== resbank.h ===
+#ifndef RESBANK_H_
+#define RESBANK_H_
+
+#include <stdint.h>
+
+/*
+ * NPC template system. g_TemplatesRM (0x006933F8) parses namestable.dat,
+ * defines, and templatestable.dat into the template table that drives
+ * the RESBANK spawn path in egg.c.
+ */
+
+#include "cstring.h"
+
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CLocation CLocation;
+__extension__ typedef struct CMagicItemFactory CMagicItemFactory;
+__extension__ typedef struct CNPC CNPC;
+__extension__ typedef struct CResBankManager CResBankManager;
+__extension__ typedef struct CResBankRegion CResBankRegion;
+__extension__ typedef struct CResList CResList;
+__extension__ typedef struct CResManager CResManager;
+__extension__ typedef struct ResSpawnEntry ResSpawnEntry;
+struct CNPC;
+__extension__ typedef struct TemplateDice TemplateDice;
+__extension__ typedef struct TemplateEquip TemplateEquip;
+__extension__ typedef struct TemplateSkill TemplateSkill;
+__extension__ typedef struct NPCTemplate NPCTemplate;
+__extension__ typedef struct CNameEntry CNameEntry;
+
+/*
+ * CStringList payload node, wrapped in a CResListNode (0x18 bytes, ctor
+ * 0x0043F2F0).
+ */
+__extension__ typedef struct CStringListNode CStringListNode;
+struct CStringListNode {
+	CString str;      // +0x00
+	int weight;       // +0x10
+	int type;         // +0x14 (1 = valid/enabled)
+};
+
+struct CResourceNode;
+
+/*
+ * Weighted string list (0x10 bytes, ctor 0x0043D630). Used for the
+ * region/regionlimit/friends fields of a template.
+ */
+__extension__ typedef struct CStringList CStringList;
+struct CStringList {
+	CResList list;    // +0x00
+	int totalWeight;  // +0x0C
+};
+
+/*
+ * Dice roll wide enough for template values like "1d250+550".
+ */
+struct TemplateDice {
+	int16_t num;
+	int16_t faces;
+	int16_t bonus;
+};
+
+/*
+ * Placement qualifier for <eq> entries, parsed from SELFCONTAINED /
+ * SELLABLE / BUYABLE / CONTAINED / INVENT tokens at 0x004BB4C3.
+ */
+#define EQ_QUAL_WEAR          0 // worn equipment (default)
+#define EQ_QUAL_SELFCONTAINED 1 // carried loot
+#define EQ_QUAL_SELLABLE      2 // vendor stock container (equipment[26])
+#define EQ_QUAL_BUYABLE       3 // vendor buy-list container (equipment[28])
+#define EQ_QUAL_CONTAINED     5 // first container in equipment[0..25]
+#define EQ_QUAL_INVENT        6 // vendor offered container (equipment[27])
+
+/*
+ * Parsed <eq> line (template field 0x05). bodyTypes[] are resolved from
+ * defines with a weighted pick at spawn time; values >= 300000 name a
+ * sub-template (id = value - 300000).
+ */
+struct TemplateEquip {
+	uint32_t bodyTypes[8];
+	uint8_t bodyTypeCount;
+	uint16_t colorMin, colorMax;
+	uint8_t count;
+	uint8_t qualifier;
+};
+
+/*
+ * Parsed <sk> line (template field 0x13).
+ */
+struct TemplateSkill {
+	uint8_t skillId;
+	TemplateDice dice;
+};
+
+__extension__ typedef struct CItemEffectDef CItemEffectDef;
+__extension__ typedef struct CEffectTableEntry CEffectTableEntry;
+__extension__ typedef struct CNamedProperty CNamedProperty;
+
+/*
+ * Two-string entry for a CStringPairList (0x28 bytes).
+ */
+__extension__ typedef struct CStringPairListNode {
+	CString first;    // +0x00
+	CString second;   // +0x10
+	int weight;       // +0x20
+	int type;         // +0x24 (1 = valid/enabled)
+} CStringPairListNode;
+
+/*
+ * Weighted string-pair list (0x10 bytes).
+ */
+__extension__ typedef struct CStringPairList {
+	CResList list;    // +0x00
+	int totalWeight;  // +0x0C
+} CStringPairList;
+
+/*
+ * Name-pool bucket (0x24 bytes, ctor 0x004C06B0): three CResLists
+ * (male/female/other) of heap-allocated CString payloads.
+ */
+struct CNameEntry {
+	CResList lists[3]; // +0x00 male, +0x0C female, +0x18 other
+};
+
+/*
+ * CTemplate field type IDs assigned by LoadTemplates (0x004BE297).
+ * CreateEntity dispatches on (fieldType - 1) through the case table at
+ * 0x004BE254 / jump table at 0x004BE1D8. Note: "frequency", first
+ * "movetype", and "alignment" all collapse to type 40 (0x28), which the
+ * case table maps to the default (skip) arm. "sk" and "skill" both map
+ * to type 19 - there is no type 20.
+ */
+enum {
+	TMPL_FIELD_ATTITUDE = 1,
+	TMPL_FIELD_CONVFRAG = 3,
+	TMPL_FIELD_DEXTERITY = 4,
+	TMPL_FIELD_EQ = 5,
+	TMPL_FIELD_HP = 6,
+	TMPL_FIELD_HUE = 7,
+	TMPL_FIELD_INTELLIGENCE = 8,
+	TMPL_FIELD_MANA = 9,
+	TMPL_FIELD_NOTORIETY = 10,
+	TMPL_FIELD_FAME = 11,
+	TMPL_FIELD_KARMA = 12,
+	TMPL_FIELD_NAME = 13,
+	TMPL_FIELD_RESOURCE = 14,
+	TMPL_FIELD_STRENGTH = 15,
+	TMPL_FIELD_SEX = 16,
+	TMPL_FIELD_STAMINA = 17,
+	TMPL_FIELD_SCRIPT = 18,
+	TMPL_FIELD_SKILL = 19,
+	TMPL_FIELD_REGION = 21,
+	TMPL_FIELD_SFXNOTICE = 22,
+	TMPL_FIELD_SFXIDLE = 23,
+	TMPL_FIELD_SFXHIT = 24,
+	TMPL_FIELD_SFXWASHIT = 25,
+	TMPL_FIELD_SFXDIE = 26,
+	TMPL_FIELD_MULTI = 27,
+	TMPL_FIELD_OBJVAR = 28,
+	TMPL_FIELD_QUALITY = 29,
+	TMPL_FIELD_QUANTITY = 30,
+	TMPL_FIELD_HEIGHT = 31,
+	TMPL_FIELD_WEIGHT = 32,
+	TMPL_FIELD_NATURALAC = 34,
+	TMPL_FIELD_NATURALWC = 35,
+	TMPL_FIELD_RESISTANCES = 36,
+	TMPL_FIELD_IMMUNITIES = 37,
+	TMPL_FIELD_JOB = 38,
+	TMPL_FIELD_REGIONLIMIT = 39,
+	TMPL_FIELD_FREQUENCY = 40,
+	TMPL_FIELD_FRIENDS = 41,
+	TMPL_FIELD_MOVETYPE = 42, // dead code: second "movetype" match, unreachable
+	TMPL_FIELD_PARTIALHUE = 43,
+	TMPL_FIELD_CORPSENAME = 44,
+	TMPL_FIELD_FLEEVAL = 45,
+	TMPL_FIELD_CREATESNPCS = 46,
+	TMPL_FIELD_REQ = 47,
+	TMPL_FIELD_REALNAME = 48,
+};
+
+/*
+ * One row of CTemplate's flat field array (type + interned data
+ * string). LoadTemplates (0x004BE297) fills these; CreateEntity
+ * (0x004BD7C6) iterates from index 1.
+ */
+__extension__ typedef struct TemplateField TemplateField;
+struct TemplateField {
+	uint32_t type;
+#if __SIZEOF_POINTER__ == 8
+	uint32_t _pad64; // 64-bit alignment pad
+#endif
+	char *data;
+};
+
+#define MAX_TEMPLATE_FIELDS 512
+
+/*
+ * NPC template (CTemplate, 0x1060 bytes, ctor 0x004C05C0). Head is a
+ * flat field array (count + 512 {type, data} entries). Tail fields at
+ * +0x1004..+0x105F carry resolved region/movetype/corpse metadata.
+ */
+struct NPCTemplate {
+	uint16_t id;
+	char name[32];                  // CUSTOM: display name for packet_handler.c
+	int16_t nameTableId;            // CUSTOM: convenience back-reference
+	uint8_t type;                   // +0x1059 (0=unknown, 1=item, 2=normal, 3=guard, 4=shopkeeper)
+	int32_t frequency;              // +0x100C
+#if __SIZEOF_POINTER__ == 8
+	uint32_t _tmpl_pad64;           // 64-bit alignment pad
+#endif
+	CResourceNode *resourceNodes;   // +0x1004
+	CStringList regionList;         // +0x1010
+	CStringList regionlimitList;    // +0x1020
+	CStringList friendsList;        // +0x1030
+	int32_t creatureHeight;         // +0x1040 (movetype field, default -1)
+	int32_t alignment;              // +0x1044 (0=neutral, 1=good, 2=evil, 3=chaotic)
+	CString corpseName;             // +0x1048
+	uint8_t fleeval;                // +0x1058 (default 0x10)
+	uint32_t createsnpcsTemplateId; // +0x105C
+	TemplateField rawFields[MAX_TEMPLATE_FIELDS];
+	int numRawFields;
+};
+
+#define MAX_TEMPLATES 1024
+#define MAX_DEFINES   1024
+
+// 0x004B1CFA - CClassification::BuildTable
+struct CResBankRegion;
+
+/*
+ * Global per-template doubly-linked list heads at g_TemplateChain
+ * (0x0068B3A8, 4096 entries). Each bucket points to the first NPC
+ * spawned from that template; chain links via
+ * CItem.templateChainNext/Prev. CountMobilesInBox (0x004AFBC8) walks
+ * these for O(k) spawn-density checks.
+ */
+#define TEMPLATE_CHAIN_SIZE 0x1000
+
+extern CItem *g_TemplateChain[TEMPLATE_CHAIN_SIZE]; // 0x0068B3A8
+extern int g_TemplateChainCount[TEMPLATE_CHAIN_SIZE]; // 0x0068F3A8
+extern CResManager g_TemplatesRM; // 0x006933F8
+extern char *g_TemplateNames[TEMPLATE_CHAIN_SIZE]; // 0x00693A40
+extern CMagicItemFactory g_MagicItemFactory; // 0x00697A50
+extern int g_SpawnType12Count; // 0x006E7674
+extern int g_SpawnTotalCount; // 0x006E7678
+extern CNPC *g_VendorListHead; // 0x006EFECC
+extern CResManager g_NameTableRM;
+extern CResManager g_DefinesRM;
+extern const uint8_t g_FieldCaseTable[48];
+
+void LoadAll_ResBankDistrib(void); // 0x004341BD
+int CResBankRegion_GetQuantity(CResBankRegion *this, int index); // 0x00434220
+void *CResBankMagicCtx_Copy(CResListNode **dst, CResListNode **src); // 0x0043F2D0
+void CResBankMagicCtx_PostInit(CResListNode **obj); // 0x00461F80
+void CResBankManager_Init(void); // 0x004AD217
+void CResBankManager_ResetCounters(void); // 0x004AD326
+void CResBankManager_PrintSpawnStatistics(void); // 0x004AD38C
+void CResBankManager_ClearAllRegions(void); // 0x004AD55E
+void CResBankManager_LoadResBank(void); // 0x004AD8EC
+void CResBankManager_NoOp(CResBankManager *this); // 0x004ADDD0
+void CResBankManager_SaveResBank(void); // 0x004ADE8C
+int CResBankRegion_SpawnAttempt(CResBankRegion *region, int spawnFilter); // 0x004AE153
+void CResBankManager_SpawnTick(int arg1, int spawnFilter); // 0x004AE1D5
+void CResBankManager_RespawnTimerCheck(void); // 0x004AE2B0
+void CResBankManager_ProcessRespawnChunks(void); // 0x004AE362
+void CResBankManager_RebuildHash(void); // 0x004AE38F
+void CResBankManager_InsertRegion(CResBankRegion *region); // 0x004AE40E
+void CResBankManager_AddRegion(CResBankRegion *region); // 0x004AE895
+void CResBankManager_RemoveRegion(CResBankRegion *region, int freeMemory); // 0x004AE8C2
+void CResBankRegion_Constructor(CResBankRegion *region); // 0x004AEA00
+void CResBankRegion_Cleanup(CResBankRegion *region); // 0x004AEBF9
+void CResBankRegion_SetTemplate(CResBankRegion *region, int index, int32_t value); // 0x004AEE71
+void CResBankRegion_AddToQuantity(CResBankRegion *region, int index, int32_t amount); // 0x004AEEA6
+void CResBankRegion_SubtractFromQuantity(CResBankRegion *region, int index, int32_t amount); // 0x004AEEE4
+void CResBankRegion_AddToSpawnedCount(CResBankRegion *region, int index, int32_t amount); // 0x004AEF22
+void CResBankRegion_SubtractFromSpawnedCount(CResBankRegion *region, int index, int32_t amount); // 0x004AEF68
+void CResBankRegion_SubtractFromField103D8(CResBankRegion *region, int index, int32_t amount); // 0x004AEFAE
+void CResBankRegion_AddToField103D8(CResBankRegion *region, int index, int32_t amount); // 0x004AEFF4
+int ResBankLimitCheck(void *arg1, void *arg2); // 0x004AF03A
+int HasTemplateInManager(int templateId); // 0x004AF0A9
+int ResBankMagicCheck(CLocation *loc, int resTypeId); // 0x004AF0CE
+int ResBankResourceCheck(CLocation *loc, int resTypeId, int amount); // 0x004AF0DD
+void CResBankManager_ScheduleRespawnForTemplate(CLocation *loc, int templateIndex, int16_t amount, int16_t templateValue); // 0x004AF0EC
+int CResBankManager_GetRespawnTimer(CLocation *loc, int templateIndex); // 0x004AF1AA
+void CResBankManager_InitRespawn(void); // 0x004AF217
+int CResBankManager_ProcessRespawnChunk(int maxIterations); // 0x004AF2DB
+int CResBankManager_RequestCreateNPC(CLocation *loc, int maxDistance, uint32_t templateId); // 0x004AF695
+uint32_t SpawnAtPointForLocation(uint16_t templateId, uint16_t x, uint16_t y, int16_t z, int noWander); // 0x004AF91C
+int CResBankManager_SpawnForTemplate(int templateFilter); // 0x004B01D4
+ResSpawnEntry *CResBankRegion_GetRandomTemplate(CResBankRegion *region); // 0x004B030A
+int CResBankRegion_TrySpawn(CResBankRegion *region, int spawnFilter); // 0x004B042F
+int CResBankRegion_ContainsPoint(CResBankRegion *region, int16_t x, int16_t y); // 0x004B0527
+CResBankRegion *CResBankManager_GetRegionByLocation(int16_t x, int16_t y); // 0x004B0579
+void CResBankManager_UpdateTemplateData(CResBankManager *self, int templateId, const char *name, const char *data, uint16_t flags); // 0x004B05CB
+void CResBankManager_DeleteTemplateData(CResBankManager *self, int templateId); // 0x004B05D8
+void RegisterEggInBlock(CItem *entity); // 0x004B05E5
+int IsAnimalBody(int bodyId); // 0x004B07CB
+int GetBodyType(int bodyId); // 0x004B0971
+void ResBankManager_ProcessDynamicEggEntities(void); // 0x004B10C7
+void BuildSpawnEntries(void); // 0x004B12A6
+void EnsureSpawnEntriesBuilt(void); // 0x004B1982
+void CClassification_BuildTable(CResBankRegion *region); // 0x004B1CFA
+void InitResourceTypeIds(void); // 0x004B2A6A
+void InitTemplateClassification(void); // 0x004B2DDE
+void CResBankManager_SetRegionWanderFlags(void); // 0x004B3004
+void RefreshResourceRegions(void); // 0x004B30B3
+void ProcessDynamicItems(void); // 0x004B947D
+int ParseAlignment(char *text); // 0x004B9AE0
+int CTemplateManager_SpawnVendorStock(CItem *mob, char *dataCursor, int *counter, CLocation loc, void *manager, int *colorPtr, uint32_t limit, int depth); // 0x004BAAF1
+void *CResBankMagicCtx_DefaultConstructor(CResListNode **obj); // 0x004C0580
+void *CResBankMagicCtx_CopyConstructor(CResListNode **obj, CResListNode **src); // 0x004C05A0
+CResManager *Spawn_GetTemplatesRM(void);
+void CResList_AddTail(CResList *list, void *data);
+
+#endif /* RESBANK_H_ */
+
+
+=== resbank.c (switch statements) ===
+// resbank.c lines 640-659:
+				int val = CResBankRegion_GetQuantity(targetRegion, j);
+				int diff;
+				val += targetRegion->maxSpawns[j];
+				switch (opChar) {
+				case '*':
+					val *= operand;
+					break;
+				case '+':
+					val += operand;
+					break;
+				case '-':
+					val -= operand;
+					break;
+				case '/':
+					val /= operand;
+					break;
+				default:
+					break;
+				}
+				CResBankDistrib_ClampToRange(this, &val, j);
+
+---
+// resbank.c lines 675-694:
+
+			val = CResBankRegion_GetQuantity(targetRegion, bucket);
+			val += targetRegion->maxSpawns[bucket];
+			switch (opChar) {
+			case '*':
+				val *= operand;
+				break;
+			case '+':
+				val += operand;
+				break;
+			case '-':
+				val -= operand;
+				break;
+			case '/':
+				val /= operand;
+				break;
+			default:
+				break;
+			}
+			CResBankDistrib_ClampToRange(this, &val, bucket);
+
+---
+// resbank.c lines 2367-2404:
+			direction = 0;
+		}
+
+		switch (direction) {
+		case 0:
+			x = origX - distance;
+			y = origY - distance;
+			limitX = origX + distance;
+			xStep = 1;
+			yStep = 0;
+			direction++;
+			break;
+		case 1:
+			x = origX - distance;
+			y = origY + distance;
+			limitX = origX + distance;
+			xStep = 1;
+			yStep = 0;
+			direction++;
+			break;
+		case 2:
+			x = origX - distance;
+			y = origY - distance;
+			limitY = origY + distance;
+			xStep = 0;
+			yStep = 1;
+			direction++;
+			break;
+		case 3:
+			x = origX + distance;
+			y = origY - distance;
+			limitY = origY + distance;
+			xStep = 0;
+			yStep = 1;
+			direction++;
+			break;
+		}
+
+
+=== res.h ===
+#ifndef RES_H_
+#define RES_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CEntityMap CEntityMap;
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CString CString;
+__extension__ typedef struct CStringList CStringList;
+__extension__ typedef struct CStringPairListNode CStringPairListNode;
+__extension__ typedef struct CMagicItemListNode CMagicItemListNode;
+/*
+ * Iterator/lookup cursor for CResManager (0x10 bytes, ctor 0x0043ED50).
+ * CSearchCtx_Find (0x00421000) reads the entity/found pointer.
+ */
+__extension__ typedef struct CSearchCtx CSearchCtx;
+struct CSearchCtx {
+	uint32_t entity;   // +0x00
+#if __SIZEOF_POINTER__ == 8
+	uint32_t _pad64;   // 64-bit alignment pad
+#endif
+	uintptr_t bucket;  // +0x04
+	uintptr_t keyNode; // +0x08
+	uintptr_t valNode; // +0x0C
+};
+
+/*
+ * Doubly-linked node used by CResManager chains (0x0C bytes, ctor
+ * 0x00440B10). Distinct from CListNode in list.h, which has an extra
+ * typeTag/value pair.
+ */
+__extension__ typedef struct CResListNode CResListNode;
+struct CResListNode {
+	CResListNode *next;  // +0x00
+	CResListNode *prev;  // +0x04
+	void *data;          // +0x08
+};
+
+/*
+ * List head for CResListNode chains (0x0C bytes).
+ */
+__extension__ typedef struct CResList CResList;
+struct CResList {
+	CResListNode *head;  // +0x00
+	CResListNode *tail;  // +0x04
+	int count;           // +0x08
+};
+
+#define CRESMANAGER_BUCKETS 66
+
+/*
+ * Hash table with 66 parallel key/value bucket chains (0x218 bytes).
+ */
+__extension__ typedef struct CResManager CResManager;
+// clang-format off
+struct CResManager {
+	int flags;                              // +0x00
+	int count;                              // +0x04
+	CResList *keys[CRESMANAGER_BUCKETS];    // +0x08
+	CResList *vals[CRESMANAGER_BUCKETS];    // +0x110
+};
+// clang-format on
+
+// Forward declare CString for CResManager_FindContainer.
+struct CString;
+
+uintptr_t CSearchCtx_GetBucket(CSearchCtx *ctx); // 0x00401450
+int CSearchCtx_Find(CSearchCtx *ctx); // 0x00421000
+void *CIterCtx_Set(void *ctx, void *arg); // 0x00423250
+CResListNode *CResList_Begin(CResList *list); // 0x004238D0
+void CResList_Destructor_ByNameAllVal(CResList *this); // 0x004238E0
+void CResListNode_SetNext(CResListNode *node, CResListNode *next); // 0x00424320
+CSearchCtx *CResManager_BeginIterWrapper(CResManager *rm, CSearchCtx *output); // 0x00430260
+CSearchCtx *CResManager_NextIterWrapper(CResManager *rm, CSearchCtx *output, CSearchCtx *current); // 0x00430280
+void CResManager_Destructor_Hint(CResManager *this); // 0x00464380
+void *CResManager_BeginIterInternalHint(CResManager *rm, CSearchCtx *output, uint32_t *key, int direction); // 0x004644F0
+void CResManager_BeginSearchHint(CResManager *rm, CSearchCtx *output, int startBucket, int direction); // 0x00464730
+void *CResManager_NextEntry_Hint(CResManager *rm, CSearchCtx *output, CSearchCtx *current, int direction); // 0x00464910
+void *CResManager_EraseEntry_Hint(CResManager *rm, CSearchCtx *output, CSearchCtx *current, void *outErased, int direction); // 0x00464A60
+char EntityMap_ForEachValidateZ(uintptr_t *first, uintptr_t *end, char cmp); // 0x004302E0
+void CEntityMap_ValidateEntityZ(CEntityMap *this, CItem *entity); // 0x00430310
+void SortBySerial_Entry(uintptr_t *first, uintptr_t *last, char cmp); // 0x004303C0
+char EntityMap_ForEachValidateSerialZ(uintptr_t *first, uintptr_t *end, char cmp); // 0x004303F0
+void CEntityMap_ValidateSerialZ(CEntityMap *this, uint32_t serial); // 0x00430420
+void *CResList_EraseAndFree_ByNameAllVal(CResList *list, CResListNode *node, int direction); // 0x00423B40
+void *CResList_InsertAndStore_ByNameAll(CResList *list, CResListNode *position, uint32_t *valuePtr); // 0x00430460
+void *CResList_AppendAndStore_ByNameAll(CResList *list, uint32_t *valuePtr); // 0x004304A0
+void *CResList_GetOrCreateTail_ByNameAll(CResList *list); // 0x00430810
+int CEntityMap_CompareLocation(CEntityMap *this, CItem *a, CItem *b); // 0x00430C20
+int CEntityMap_CompareBySerial(CEntityMap *this, uint32_t serialA, uint32_t serialB); // 0x00430E20
+CStringList *CStringList_ScalarDelete(CStringList *sl, int flags); // 0x0043D580
+CResList *CResList_ScalarDeleteA(CResList *list, int flags); // 0x0043D5B0
+CStringList *CStringList_ScalarDeleteEffects(CStringList *sl, int flags); // 0x0043D5E0
+int CStringList_HasEntries(CStringList *sl); // 0x0043D610
+void CStringList_Init(CStringList *sl); // 0x0043D630
+void CStringList_Destroy(CStringList *sl); // 0x0043D650
+void *CStringList_BeginIter(CStringList *sl, CResListNode **output); // 0x0043D670
+void *CStringList_AdvanceIter(CStringList *sl, CResListNode **outNode, CResListNode **iterNode); // 0x0043D6B0
+void *CStringList_GetNodeData(CStringList *sl, CResListNode **nodePtr); // 0x0043D6F0
+void *CStringList_AddWeighted(CStringList *sl, CResListNode **output, CString *str, int weight, int direction); // 0x0043D710
+int CStringList_GetTypeInclude(CStringList *sl, CResListNode **nodePtr); // 0x0043D7D0
+void CStringList_SetTypeInclude(CStringList *sl, CResListNode **nodePtr, int newType); // 0x0043D7F0
+void CStringList_SetAllTypesInclude(CStringList *sl, int newType); // 0x0043D870
+void *CStringList_GetWeightedRandom(CStringList *sl, void *output); // 0x0043D920
+void CResList_ClearInternal(CResList *list); // 0x0043DA80
+void CResList_DestructorA(CResList *list); // 0x0043DAC0
+CResListNode *CResList_InsertTailStr(CResList *list, CString *name); // 0x0043DAE0
+void CResList_AddResultEntry(CResList *list, CString *name, int flag); // 0x0043DB10
+void CResList_InsertStrCopy(CResList *list, CString *str, int direction, int orderedFlag); // 0x0043DB40
+CResListNode *CResList_FindByStrSorted(CResList *list, CString *key, CResListNode *startNode, int direction, int orderedFlag); // 0x0043DBD0
+void CResList_InsertTailDataB(CResList *magicList, CMagicItemListNode *name); // 0x0043DC80
+void CResManager_ClearI(CResManager *rm); // 0x0043DCD0
+CSearchCtx *CResManager_FindOrInsertInclude(CResManager *rm, CSearchCtx *output, CString *key); // 0x0043DDB0
+void *CResManager_FindByStrCtxA(CResManager *rm, CSearchCtx *output, const char *key, int direction); // 0x0043DF40
+void CResManager_InsertValueAtCtxI(CResManager *rm, CSearchCtx *ctx, void *value); // 0x0043E000
+void CResManager_BeginIterA(CResManager *rm, CSearchCtx *output); // 0x0043E040
+void CResManager_NextIterA(CResManager *rm, CSearchCtx *output, CSearchCtx *current); // 0x0043E060
+void *CResManager_FindEntryA(CResManager *rm, CString *name); // 0x0043E090
+void CResManager_Constructor(CResManager *rm, int flags); // 0x0043E0C0
+void CResManager_ClearS(CResManager *rm); // 0x0043E110
+CSearchCtx *CResManager_FindOrInsertSecond(CResManager *rm, CSearchCtx *output, CString *key); // 0x0043E1F0
+void *CResManager_FindByStrCtxD(CResManager *rm, CSearchCtx *output, const char *key, int direction); // 0x0043E380
+void CResManager_InsertValueAtCtxS(CResManager *rm, CSearchCtx *ctx, void *value); // 0x0043E440
+void CResManager_ClearC(CResManager *rm); // 0x0043E4A0
+CSearchCtx *CResManager_FindOrInsertC(CResManager *rm, CSearchCtx *output, CString *key); // 0x0043E580
+void *CResManager_FindByStrCtxC(CResManager *rm, CSearchCtx *output, const char *key, int direction); // 0x0043E710
+void CResManager_InsertValueAtCtxC(CResManager *rm, CSearchCtx *ctx, void *value); // 0x0043E7D0
+void CResManager_ClearT(CResManager *rm); // 0x0043E8D0
+CSearchCtx *CResManager_FindOrInsertEffects(CResManager *rm, CSearchCtx *output, CString *key); // 0x0043EA30
+void *CResManager_FindByStrCtxB(CResManager *rm, CSearchCtx *output, const char *key, int direction); // 0x0043EC00
+void CResManager_InsertValueAtCtxEffects(CResManager *rm, CSearchCtx *ctx, void *value); // 0x0043ECC0
+void CResManager_BeginIterB(CResManager *rm, CSearchCtx *output); // 0x0043ED00
+void CResManager_NextIterB(CResManager *rm, CSearchCtx *output, CSearchCtx *current); // 0x0043ED20
+void CSearchCtx_Constructor(CSearchCtx *ctx); // 0x0043ED50
+void CSearchCtx_Add(CSearchCtx *dst, CSearchCtx *src); // 0x0043ED90
+void CStringList_SetWeight(CStringList *sl, CResListNode **nodePtr, int weight); // 0x0043EE10
+int CStringList_GetTypeEffects(CStringList *sl, CResListNode **nodePtr); // 0x0043EE60
+void CStringList_SetTypeEffects(CStringList *sl, CResListNode **nodePtr, int newType); // 0x0043EE80
+void CStringList_SetAllTypesEffects(CStringList *sl, int newType); // 0x0043EF00
+void *CStringList_GetWeightedRandomEntryEffects(CStringList *sl, void *output); // 0x0043EFB0
+void *CStringList_AllocIterNode(CStringList *sl, CResListNode **output, int weight, int direction); // 0x0043F110
+void *CStringList_GetValueEffects(CStringList *sl, CResListNode **nodePtr); // 0x0043F390
+CResListNode *CResList_AllocTailNodeA(CResList *list); // 0x0043F400
+CResListNode *CResList_FreeNodeA(CResList *list, CResListNode *node, int direction); // 0x0043F4B0
+CResListNode *CResList_InsertAfterTailA(CResList *list, CString *str); // 0x0043F510
+CResListNode *CResList_FindByString(CResList *list, void *keyStr, CResListNode *startNode, int direction); // 0x0043F540
+void CResListNode_SetString(CResListNode *node, CString *src); // 0x0043F670
+CResListNode *CResList_AllocTailNodeB(CResList *list); // 0x0043F700
+void CResListNode_InsertDataB(CResListNode *node, void *srcData); // 0x0043F7B0
+void CResManager_SearchBucketA(CResManager *rm, CSearchCtx *output, const char *key, CSearchCtx *startCtx, int direction); // 0x0043F840
+void CResManager_BeginIterInternalA(CResManager *rm, CSearchCtx *output, int startBucket, int direction); // 0x0043F8F0
+void CResManager_NextIterInternalA(CResManager *rm, CSearchCtx *output, CSearchCtx *current, int direction); // 0x0043F9F0
+void *CResManager_CreateBucket(CSearchCtx *dst, CSearchCtx *src); // 0x0043FC30
+void CResManager_SearchBucketB(CResManager *rm, CSearchCtx *output, const char *key, CSearchCtx *startCtx, int direction); // 0x0043FF90
+void CResManager_BeginIterInternalB(CResManager *rm, CSearchCtx *output, int startBucket, int direction); // 0x00440040
+void CResManager_NextIterInternalB(CResManager *rm, CSearchCtx *output, CSearchCtx *current, int direction); // 0x00440140
+CResListNode *CResList_DirectionBegin(CResList *list, int direction); // 0x00440380
+void CResList_EraseAllSLN(CResList *list); // 0x00440450
+CResListNode *CResList_AllocAndSetDataNP(CResList *list, void *data); // 0x004404C0
+CResListNode *CResList_RecycleNodeA(CResList *list, CResListNode *afterNode); // 0x004404F0
+CResListNode *CResList_RecycleNodeB(CResList *list); // 0x004405E0
+CResListNode *CResList_UnlinkNode(CResList *list, CResListNode *node, void **outData, int direction); // 0x004406D0
+CResListNode *CResList_RecycleNodeC(CResList *list, CResListNode *afterNode); // 0x004407D0
+void *CResManager_GetKeyAtPos(CResManager *rm, CSearchCtx *ctx); // 0x004408C0
+CResListNode *CResListNode_Constructor_bin(CResListNode *node); // 0x00440B10
+CResListNode *CResList_RecycleNodeD(CResList *list, CResListNode *afterNode); // 0x00440EF0
+CResListNode *CResList_InsertBeforeNode(CResList *list, CResListNode *beforeNode); // 0x00441610
+CResListNode *CResList_Prev(CResList *list, CResListNode *node); // 0x00441830
+void CResList_RemoveByValue(CResList *list, uint32_t value); // 0x0045EC26
+CResListNode *CResList_EraseAndFree_Spawn(CResList *list, CResListNode *node, int flag); // 0x0045F290
+CResListNode *CResList_FindByValue(CResList *list, void *keyPtr, CResListNode *startNode, int direction); // 0x0045F330
+CResListNode *CResList_Erase_Spawn(CResList *list, CResListNode *node, void **outData, int direction); // 0x0045F450
+void CResManager_InsertInt(CResManager *rm, uint32_t key, void *value); // 0x0045F560
+void CResListNode_SetDataInt(CResListNode *node, void *srcPtr); // 0x0045F560
+uint32_t ResManager_HashInt(uint32_t key, uint32_t bucketCount); // 0x004639C0
+uint32_t ResManager_HashStr(const char *str, uint32_t bucketCount); // 0x004639D4
+uint32_t ResManager_HashStrA(CString *str, int bucketCount); // 0x00463A5B
+CResListNode *CResList_KeyInsert(CResList *list, void *data); // 0x00464BE0
+void *CResList_InsertOrSetDataHint(CResList *list, void *data); // 0x00464C10
+void *ScalarDestructor_KeyNode(CResList *this, int flag); // 0x00464C40
+void *CResListValNode_ScalarDelete_Hint(CResList *this, int flags); // 0x00464C70
+CResListNode *CResList_AllocTailNodeHintVal(CResList *list); // 0x00464D80
+void *CResList_RemoveKeyNode(CResList *list, uintptr_t keyNode, uint32_t direction); // 0x00464E30
+void CResList_Destructor_HintKey(CResList *this); // 0x00464E80
+void CResList_ValNodeDestructor_Hint(CResList *this); // 0x00465020
+CResListNode *CResListNode_ScalarDelete(CResListNode *node, int flags); // 0x00465450
+CResListNode *CResList_Next(CResList *list, CResListNode *node); // 0x00466C80
+void CResList_ClearInternal_MagicItemList_rb(CResList *this); // 0x00466CA0
+CResListNode *CResList_EraseAndFree_MagicStr(CResList *list, CResListNode *node, int direction); // 0x00466DD0
+void *CResList_GetHeadIfNotNull(CResList *this, CResListNode *list); // 0x00466E80
+int SearchCtx_IsEqual(CSearchCtx *a, CSearchCtx *b); // 0x004730A0
+CResListNode *CResList_RemoveAndFree(CResList *list, CResListNode *node, int direction); // 0x00473EB0
+void CResList_Destructor(CResList *list); // 0x00473F00
+void CResList_InsertBack(CResList *list, void *dataPtr); // 0x00473F20
+void CResList_EraseAll(CResList *list); // 0x004740D0
+CResListNode *CResList_DirectionNext(CResList *list, CResListNode *node, int direction); // 0x00474110
+void CResList_DestructorEmpty(CResList *this); // 0x00474468
+void CResManager_ClearMultiA_Thunk(CResManager *rm); // 0x0047A4F0
+int CResManager_FindOrInsertMultiA(CResManager *rm, uint32_t *keyPtr, void *valuePtr); // 0x0047A5F0
+CSearchCtx *CResManager_FindByKey_A(CResManager *this, CSearchCtx *output, uint32_t *keyPtr, int direction); // 0x0047A740
+void *CResManager_GetResultCtx(CResManager *rm, CSearchCtx *ctx); // 0x0047A800
+void *CResManager_GetResult(CResManager *rm, CSearchCtx *ctx); // 0x0047A800
+CSearchCtx *CResManager_BeginIter_MultiA(CResManager *this, CSearchCtx *output); // 0x0047A8C0
+CSearchCtx *CResManager_NextIter_MultiA(CResManager *this, CSearchCtx *output, CSearchCtx *current); // 0x0047A8E0
+void CResManager_ClearMultiB_Thunk(CResManager *rm); // 0x0047A910
+void CResList_Destructor_MultiA(CResList *list); // 0x0047BA00
+void CResList_Destructor_MultiB(CResList *list); // 0x0047BA50
+void CResList_Destructor_MultiVal(CResList *list); // 0x0047BE50
+CResListNode *CResList_EraseAndFree_MultiA(CResList *list, CResListNode *node, int direction); // 0x0047C1B0
+CResListNode *CResList_Erase_MultiC(CResList *list, CResListNode *node, void **outData, int direction); // 0x0047CCE0
+void CResListNode_SetPrev(CResListNode *node, CResListNode *prev); // 0x0047D4A0
+void CResManager_IntKeyDestructor_ByFile(CResManager *rm); // 0x004A6870
+int CResManager_Insert_ByFile(CResManager *rm, uint32_t *keyPtr, void *value); // 0x004A6890
+CSearchCtx *CResManager_FindByKey_ByFile(CResManager *rm, CSearchCtx *output, uint32_t *keyPtr); // 0x004A69E0
+CSearchCtx *CResList_BeginIter_ByFile(CResManager *rm, CSearchCtx *output, uint32_t *keyPtr, uint32_t direction); // 0x004A6B70
+void CResList_GetResultNextIter_ByFile(CResManager *rm, CSearchCtx *iterCtx, uint32_t direction); // 0x004A6C30
+CSearchCtx *CResList_EraseAndFree_ByFile(CResManager *rm, CSearchCtx *output, CSearchCtx *current, uint32_t direction); // 0x004A6C70
+void CResManager_StrKeyDestructor_ByNameAll(CResManager *rm); // 0x004A6CF0
+int CResList_Insert_ByNameAll(CResManager *rm, uint32_t *keyPtr, void **valuePtr); // 0x004A6D10
+CSearchCtx *CResList_BeginIter_ByNameAll(CResManager *rm, CSearchCtx *output, uint32_t *keyPtr, uint32_t direction); // 0x004A6D80
+CSearchCtx *CResList_EraseAndFree_ByNameAll(CResManager *rm, CSearchCtx *output, CSearchCtx *current, uint32_t direction); // 0x004A6E40
+uintptr_t CSearchCtx_GetValNode(CSearchCtx *ctx); // 0x004A6FF0
+void CSearchCtx_SetEntity(CSearchCtx *ctx, uint32_t val); // 0x004A7010
+void CSearchCtx_SetValNode(CSearchCtx *ctx, uintptr_t val); // 0x004A7030
+void *ScalarDestructor_ByNameAllVal(CResList *this, int flag); // 0x004A7930
+void *CResListValNode_ScalarDelete_Region(CResListNode *this, int flags); // 0x004A7F70
+CResListNode *CResList_GetTail(CResList *list); // 0x004A8130
+void *CResList_DirectionIterInit(CResList *list, void *iterOut, int direction); // 0x004B3310
+void CStringList_Invalidate(CStringList *sl); // 0x004B32F0
+void *CStringList_DirectionAdvanceIter(CResList *list, CResListNode **outNode, CResListNode **iterNode, int direction); // 0x004B3350
+int CResManager_HasByInt(CResManager *rm, uint32_t key); // 0x004BFB81
+void CResManager_Destructor_Templates(CResManager *this); // 0x004C06E0
+void CResManager_FindByIntCtx(CResManager *rm, CSearchCtx *output, uint32_t *keyPtr, int direction); // 0x004C0930
+void CResManager_Destructor_NameTable(CResManager *this); // 0x004C09F0
+void CResManager_Clear_NameTable(CResManager *this); // 0x004C0A10
+void CResManager_Destructor_Defines(CResManager *this); // 0x004C0D20
+void CResManager_Clear_Defines(CResManager *this); // 0x004C0D40
+void CResManager_Clear_Templates(CResManager *this); // 0x004C0700
+CSearchCtx *CResManager_FindContainer(CResManager *rm, CSearchCtx *output, struct CString *name, int flag); // 0x004C0FE0
+void CResManager_Destructor(CResManager *rm); // 0x004C1300
+int CResManager_InsertStrEntry(CResManager *rm, CString *key, void *value); // 0x004C1320
+void CResManager_BeginIter(CResManager *rm, CSearchCtx *output); // 0x004C1390
+void CResManager_NextIter(CResManager *rm, CSearchCtx *output, CSearchCtx *current); // 0x004C13B0
+void *CResList_ScalarDelete_TemplatesVal(CResList *this, int flags); // 0x004C13E0
+void *CResList_ScalarDelete_NameTableVal(CResList *this, int flags); // 0x004C1410
+void CSearchCtx_SetKeyNode(CSearchCtx *ctx, uintptr_t val); // 0x004C1440
+void CSearchCtx_SetBucket(CSearchCtx *ctx, uint32_t val); // 0x004C1460
+void *CResManager_NextIterInternal_Templates(CResManager *rm, CSearchCtx *output, void *searchKey, CSearchCtx *ctx, int direction); // 0x004C1520
+void CResManager_InitTables(CResManager *rm); // 0x004C15D0
+void *CResList_GetData(CResList *list, CResListNode *node); // 0x004C1670
+void *CResManager_SearchBucket_DefinesStrB(CResManager *rm, CSearchCtx *output, void *searchKey, CSearchCtx *ctx, int direction); // 0x004C19D0
+void CResManager_BeginIterInternalK(CResManager *rm, CSearchCtx *output, int startBucket, int direction); // 0x004C1D60
+void CResManager_ClearK(CResManager *rm); // 0x004C1E60
+CSearchCtx *CResManager_FindOrInsertK(CResManager *rm, CSearchCtx *output, CString *key); // 0x004C1F40
+void *CResManager_NextIterInternalK(CResManager *rm, CSearchCtx *output, CSearchCtx *current, int direction); // 0x004C20D0
+CResListNode *CResList_BeginIterJ(CResList *list); // 0x004C2870
+CResListNode *CResList_FindOrAddPair(CResList *list, void *srcData); // 0x004C2980
+CResListNode *CResList_AllocForward_Labels(CResList *list, void *srcData); // 0x004C29B0
+CResListNode *CResList_ReplaceDataJ2(CResList *list, CResListNode *node, int direction); // 0x004C2C50
+CResListNode *CResList_ReplaceData_G(CResList *list, CResListNode *node, int direction); // 0x004C2DA0
+void *CStringPairListNode_ScalarDelete(CStringPairListNode *this, int flags); // 0x004C3150
+int CResList_IsValid(CResList *list, CResListNode *node); // 0x004C33E0
+void *CResListNode_SwapData(CResListNode *node, void *newData); // 0x004C3900
+void CResList_PrependNode(CResList *list, void *data);
+int CResManager_InsertStrEntry_Defines(CResManager *rm, CString *key, void *value); // 0x004C0E20
+void *CResManager_FindByStr_Defines(CResManager *rm, CSearchCtx *output, CString *key, int direction); // 0x004C0E90
+void *CResManager_Constructor_Templates(CResManager *rm); // 0x004C06B0
+int CResManager_InsertIntEntryF(CResManager *rm, void *keyPtr, void *valPtr); // 0x004C07E0
+void *CResManager_FindInt(CResManager *rm, uint32_t key);
+uintptr_t CSearchCtx_GetKeyNode(CSearchCtx *ctx);
+
+#endif /* RES_H_ */
+
+
+=== res.c ===
+[no switches or define groups found]
+
+=== resource_entity.h ===
+#ifndef RESOURCE_ENTITY_H_
+#define RESOURCE_ENTITY_H_
+
+#include <stdint.h>
+#include <stdio.h>
+
+#include "entity.h"
+
+__extension__ typedef struct CResourceEntity CResourceEntity;
+__extension__ typedef struct CResourceNode CResourceNode;
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CResourceType CResourceType;
+__extension__ typedef struct CPlayer CPlayer;
+__extension__ typedef struct CString CString;
+__extension__ typedef struct ScriptAttachNode ScriptAttachNode;
+
+/*
+ * Resource-bank node (0x18 bytes). Allocated at 0x004A8911 and linked at
+ * 0x00485B6F, populated from "r=%d %d %d %d %d" lines in dynamic0.mul.
+ * Doubly-linked off CResourceEntity.firstChild.
+ */
+struct CResourceNode {
+	uint8_t type;        // 0x00
+	uint8_t _pad01;      // 0x01
+	uint16_t id;         // 0x02
+	int32_t value1;      // 0x04
+	int32_t value2;      // 0x08
+	int32_t value3;      // 0x0C
+	CResourceNode *next; // 0x10
+	CResourceNode *prev; // 0x14
+};
+
+/*
+ * Second rung of the hierarchy: CEntity -> CResourceEntity (0x1C bytes),
+ * extended by CItem. nextInContainer drives the container child chain;
+ * terrain.c reuses it for the static item chain and free list. The
+ * anonymous union at 0x14 is templateIndex for dynamic items and
+ * staticPrev for static map entities.
+ */
+struct CResourceEntity {
+	CEntity entity;
+	CItem *nextInContainer;      // 0x10
+	__extension__ union {
+		__extension__ struct {
+			uint8_t _resent_pad14[0x02]; // 0x14
+			uint16_t templateIndex;      // 0x16 (CResourceEntity_GetTemplateIndex, 0x004E04A0)
+#if __SIZEOF_POINTER__ == 8
+			uint8_t _pad64_tpl[4]; // 64-bit alignment pad
+#endif
+		};
+		CItem *staticPrev;           // 0x14 (static entity doubly-linked chain)
+	};
+	CResourceNode *firstChild;   // 0x18
+};
+
+uint16_t CResourceEntity_GetBodyType(CItem *item); // 0x00420FA0
+CResourceType *CResourceNode_GetResourceDef(CResourceNode *node); // 0x004211A0
+char *CResourceEntity_CheckDC_VT(CItem *item); // 0x00432260
+void CResourceEntity_RemoveStatic(uint16_t artID, CResourceNode *nodePtr); // 0x0045B42C
+void CResourceEntity_Delete(CItem *self); // 0x004850D3
+void ResourceEntity_AttachTemplate(CItem *entity); // 0x00485261
+void ResourceEntity_NotifyNodeRemoval(CResourceNode *node); // 0x004853B8
+void CResourceEntity_NotifyPostModify(CItem *entity); // 0x004854B2
+void CResourceEntity_NotifyPostModifyIfActive(CItem *entity); // 0x004854BD
+void CResourceEntity_NotifyPreModify(CItem *entity); // 0x004854C8
+void CResourceEntity_TransferResources(CItem *dest, CItem *source, uint32_t transferAmount, int resTypeFilter); // 0x00485523
+void CResourceEntity_RemoveResource(CItem *entity, int amount, int resTypeId); // 0x004856C8
+void CResourceEntity_TransferAllResources(CItem *dest, CItem *source); // 0x004857E1
+CResourceNode *CResourceEntity_FindNodeByPtr(CItem *this, CResourceNode *target); // 0x0048592F
+CResourceEntity *CResourceEntity_Constructor(CResourceEntity *this); // 0x00485969
+void CResourceEntity_RemoveAllNodes(CItem *entity, int flag); // 0x004859E4
+void CResourceEntity_Destructor(CResourceEntity *this); // 0x00485A73
+void CResourceEntity_SendMusicToPlayer(CItem *resEntity, CPlayer *player, uint16_t regionIndex); // 0x00485ADD
+void CResourceEntity_InsertNode(CItem *entity, CResourceNode *node); // 0x00485B6F
+void CResourceEntity_RemoveNode(CItem *entity, CResourceNode *node); // 0x00485C53
+CResourceNode *CResourceEntity_FindNode(CItem *entity, uint16_t id, int8_t type); // 0x00485CBB
+CResourceNode *CResourceEntity_AddOrFindNode(CItem *this, CResourceType *resType, int8_t type); // 0x00485DB6
+void CResourceEntity_AddNode(CItem *entity, uint16_t id, int8_t type, int32_t value1, int32_t value2, int32_t value3, int flag); // 0x00485FBD
+void CResourceEntity_AddNodeScaled(
+        CItem *entity, uint16_t id, int8_t type, int32_t value1, int32_t value2, int32_t value3, int zeroFlag, int notifyFlag, int scaleFactor); // 0x0048604A
+void CResourceEntity_CopyNodeScaled(CItem *entity, CResourceNode *src, int zeroFlag, int notifyFlag, int scaleFactor); // 0x004860F5
+void CResourceEntity_DetachFromSpatial(CItem *item); // 0x0048840D
+int CResourceEntity_AddToTagList(CItem *entity, const char *name, int type, uintptr_t value); // 0x0048F1B0
+int CResourceEntity_IsInTagList(CItem *entity, const char *name, int type, uintptr_t value); // 0x0048F21F
+CItem *CResourceEntity_IsInTagListStr(CItem *entity, CString *name, uint32_t value); // 0x0048F26A
+void CResourceEntity_ResetTemplateIndex(CItem *item); // 0x004912A0
+void *CResourceEntity_ScalarDelete(CResourceEntity *self, int flags); // 0x00491340
+void CResourceEntity_SetTemplateIndex(CItem *item, uint16_t index); // 0x004913E0
+CResourceNode *ResourceNode_AllocFromPool(void); // 0x004A8911
+void ResourceNode_ReturnToPool(CResourceNode *node); // 0x004A8A22
+void CResourceNode_Save(CResourceNode *this, FILE *fp); // 0x004A8A46
+int CResourceEntity_HasTag(CItem *entity, const char *name, int type); // 0x004CDCD4
+void CResourceEntity_GetTagInt(CItem *entity, const char *name, int *outVal); // 0x004CDD01
+void CResourceEntity_GetTagObj(CItem *entity, const char *name, uint32_t *outVal); // 0x004CDD2A
+void CResourceEntity_GetTagLoc(CItem *entity, const char *name, CLocation *outLoc); // 0x004CDD53
+CString *CResourceEntity_GetTagString(CItem *self, const char *name); // 0x004CDD7C
+CList *CResourceEntity_GetTagEntity(CItem *entity, const char *name); // 0x004CDDCE
+void CResourceEntity_RemoveScript(CItem *entity, const char *scriptName); // 0x004CDDF7
+void CResourceEntity_RemoveScriptNode(CItem *entity, ScriptAttachNode *node); // 0x004CDE35
+void CResourceEntity_DetachScript(CItem *entity, const char *name); // 0x004CDEAC
+int CResourceEntity_HasScriptClass(CItem *entity, void *scriptClassPtr); // 0x004CDF4B
+int CResourceEntity_GetTemplateIndex(CItem *ent); // 0x004E04A0
+
+#endif /* RESOURCE_ENTITY_H_ */
+
+
+=== resource_entity.c ===
+[no switches or define groups found]
+
+=== egg.h ===
+#ifndef EGG_H_
+#define EGG_H_
+
+#include <stdint.h>
+#include <stdio.h>
+
+/*
+ * Spawn-egg support: CResBankManager (at 0x006DBD60) manages
+ * CResBankRegion objects loaded from resbank.mul, and CEgg items
+ * persisted in dynamic0.mul drive per-region repopulation.
+ *
+ * Source: D:\TornadoAlley\Projects\UltimaOnline\area\resbank.cxx
+ */
+
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CLocation CLocation;
+__extension__ typedef struct CResourceNode CResourceNode;
+#define MAX_RESOURCE_TYPES 102
+
+__extension__ typedef struct CDefcon CDefcon;
+__extension__ typedef struct CResBankRegion CResBankRegion;
+__extension__ typedef struct CResBankManager CResBankManager;
+__extension__ typedef struct ResSpawnEntry ResSpawnEntry;
+__extension__ typedef struct SubRegion SubRegion;
+__extension__ typedef struct CPlayer CPlayer;
+
+/*
+ * Named bounding box inside a CResBankRegion (0x36 bytes). Stored in
+ * CResBankRegion.templateDb and consumed by SpawnInSubRegion to limit
+ * density per sub-area.
+ */
+struct SubRegion {
+	uint16_t regionNameIndex; // 0x00 - index into g_RegionNames
+	uint16_t x1;              // 0x02 - west bound
+	uint16_t y1;              // 0x04 - north bound
+	uint16_t x2;              // 0x06 - east bound
+	uint16_t y2;              // 0x08 - south bound
+	int16_t z1;               // 0x0A - min altitude
+	int16_t z2;               // 0x0C - max altitude
+	char name[40];            // 0x0E - name string (e.g. "SCALING")
+};
+
+#if __SIZEOF_POINTER__ == 4
+_Static_assert(sizeof(SubRegion) == 0x36, "SubRegion size mismatch (expected 0x36)");
+#endif
+
+// Maximum template slots per region (binary: 0x66 = 102).
+#define RESBANK_MAX_TEMPLATES 102
+
+// resbank.mul magic number.
+#define RESBANK_MAGIC 0x4ACE0001
+
+/*
+ * Weighted spawn entry in CResBankRegion.spawnEntries (0x10 bytes). Each
+ * entry pairs an NPC template with per-sub-region scaling weights used by
+ * the frequency-based selector.
+ */
+struct ResSpawnEntry {
+	uint16_t templateId;        // 0x00
+	uint16_t frequency;         // 0x02
+#if __SIZEOF_POINTER__ == 8
+	uint32_t _pad64;            // 64-bit alignment pad
+#endif
+	uint16_t *subRegionIds;     // 0x04
+	uint16_t *scalingWts;       // 0x08
+	uint16_t subRegionCapacity; // 0x0C
+	uint16_t numSubRegions;     // 0x0E
+};
+
+/*
+ * Per-region spawn state (0x14DF8 bytes). Holds the NPC template slots,
+ * weighted spawn entries, bounding box, and respawn bookkeeping for one
+ * region in g_ResBankManager's linked list. Constructor 0x004AEA00.
+ */
+// clang-format off
+struct CResBankRegion {
+	int32_t quantities[RESBANK_MAX_TEMPLATES];          // 0x000 - spawn quota per slot
+	int32_t x1;                                         // 0x198
+	int32_t y1;                                         // 0x19C
+	int32_t x2;                                         // 0x1A0
+	int32_t y2;                                         // 0x1A4
+	CResBankRegion *next;                               // 0x1A8
+	CResBankRegion *prev;                               // 0x1AC
+	char name[128];                                     // 0x1B0
+	int32_t regionIndex;                                // 0x230 - hash table index
+	int32_t minRespawnTime;                             // 0x234
+	int32_t maxRespawnTime;                             // 0x238
+	int32_t needsRebuild;                               // 0x23C - set by ctor to 1
+	int32_t competitionStockCache[0x4000];              // 0x240 - per-body-type vendor stock
+	int32_t spawnedCounts[RESBANK_MAX_TEMPLATES];       // 0x10240
+	int32_t field103D8[RESBANK_MAX_TEMPLATES];          // 0x103D8
+	int32_t maxSpawns[RESBANK_MAX_TEMPLATES];           // 0x10570
+	int32_t templateHash[0x1000];                       // 0x10708 - 4096-dword hash
+	uint16_t respawnTemplateId[RESBANK_MAX_TEMPLATES];  // 0x14708 - 0xFFFF = empty
+	uint16_t respawnAmount[RESBANK_MAX_TEMPLATES];      // 0x147D4
+	uint8_t respawnCountdown[RESBANK_MAX_TEMPLATES];    // 0x148A0
+	uint16_t _pad14906;                                 // 0x14906
+	void *templateDb;                                   // 0x14908 - array of SubRegion
+	int32_t templateDbCapacity;                         // 0x1490C
+	int32_t templateDbCount;                            // 0x14910
+	ResSpawnEntry *spawnEntries;                        // 0x14914
+	int32_t spawnEntryCapacity;                         // 0x14918
+	int32_t entryCount;                                 // 0x1491C
+	int32_t totalFrequency;                             // 0x14920 - sum of entry frequencies
+	int32_t field14924;                                 // 0x14924
+	int32_t field14928;                                 // 0x14928
+#if __SIZEOF_POINTER__ == 8
+	uint32_t _pad64_1492C;                              // 64-bit alignment pad
+#endif
+	uintptr_t classEntryIndices[RESBANK_MAX_TEMPLATES]; // 0x1492C
+	int32_t classTotalFrequency[RESBANK_MAX_TEMPLATES]; // 0x14AC4
+	uint16_t classCapacity[RESBANK_MAX_TEMPLATES];      // 0x14C5C
+	uint16_t classCount[RESBANK_MAX_TEMPLATES];         // 0x14D28
+	uint8_t nospawn;                                    // 0x14DF4
+	uint8_t noWander;                                   // 0x14DF5
+	uint16_t _pad14DF6;                                 // 0x14DF6
+};
+// clang-format on
+
+// Static assert: CResBankRegion must be exactly 0x00014DF8 bytes.
+#if __SIZEOF_POINTER__ == 4
+_Static_assert(sizeof(CResBankRegion) == 0x14DF8, "CResBankRegion size mismatch (expected 0x14DF8)");
+#endif
+
+/*
+ * Global spawn director (g_ResBankManager at 0x006DBD60). Owns the
+ * linked list and hash table of CResBankRegion objects and drives
+ * SpawnTick iteration.
+ */
+struct CResBankManager {
+	CResBankRegion *first;          // 0x00
+	CResBankRegion *last;           // 0x04
+	CResBankRegion *current;        // 0x08 - SpawnTick cursor
+	CResBankRegion *noRegion;       // 0x0C - "No Region" fallback
+	CResBankRegion *hashTable[256]; // 0x10
+	int32_t regionCount;            // 0x410
+	int32_t maxPerTick;             // 0x414 - init 32
+	int32_t listCount;              // 0x418
+	uint8_t _pad41C[0x1C];          // 0x41C
+	int32_t respawnChunkTimer;      // 0x438 - init -1
+	int32_t respawnDelay;           // 0x43C - init 100
+};
+
+/*
+ * Named resource type used by the ecology system (0x290 bytes). One per
+ * entry in g_ResTypeEntries; chained by hash on internalName.
+ */
+// clang-format off
+__extension__ typedef struct CResourceType {
+	struct CResourceType *next;     // 0x00
+	int typeId;                     // 0x04
+#if __SIZEOF_POINTER__ == 8
+	int _typeId_pad64;              // match CSearchCtx.bucket width on 64-bit
+#endif
+	char internalName[128];         // 0x08
+	char foodName[128];             // 0x88
+	char shelterName[128];          // 0x108
+	char desireName[128];           // 0x188
+	char productionName[128];       // 0x208
+	int field_288;                  // 0x288 - defaults to 1
+	int field_28C;                  // 0x28C
+} CResourceType;
+// clang-format on
+
+// Hash table for CResourceTypeManager::FindByName (binary: this+0x08).
+// 512 buckets, hash = ((tolower(name[0]) << 3) ^ tolower(name[1])) & 0x1FF.
+#define RES_TYPE_HASH_SIZE 512
+
+/*
+ * Thin shim over CResourceEntity at g_World+0x1C (0x0064B36C). Lets
+ * getResource() and AddResourceNodesByCategory walk the resource-node
+ * list head without pulling in the full entity layout.
+ */
+__extension__ typedef struct ResEntitySlot {
+#if __SIZEOF_POINTER__ == 8
+	uint8_t pad[0x28]; // must match offsetof(CResourceEntity, firstChild) on 64-bit
+#else
+	uint8_t pad[0x18]; // must match offsetof(CResourceEntity, firstChild) on 32-bit
+#endif
+	CResourceNode *nodeHead; // resource node list head
+} ResEntitySlot;
+
+__extension__ typedef struct CResBankSet CResBankSet;
+__extension__ typedef struct CResBankSetMember CResBankSetMember;
+__extension__ typedef struct CResBankVertex CResBankVertex;
+
+__extension__ typedef struct TerrainRule TerrainRule;
+
+extern int g_FindSpawnDirTable[4]; // 0x0061BBB8
+extern int g_SpawnEnabled; // 0x00621398
+extern uint32_t g_HarvestableBodyTypes[]; // 0x00621A20
+extern uint32_t g_ValidateInWorldBitmap[512]; // 0x0063D8F8
+extern uint32_t g_BodyTypeSerials[13]; // 0x0064B36C
+extern ResEntitySlot *g_ResEntitySlots; // 0x0064B36C
+extern int g_NPCSubCount1; // 0x0068B388
+extern int g_NPCSubCount2; // 0x0068B38C
+extern int g_TemplatesEnabled; // 0x00698310
+extern int g_SuppressRespawn; // 0x006CA8E8
+extern int g_ProcessingEggs; // 0x006CA908
+extern CResBankManager g_ResBankManager; // 0x006DBD60
+extern int g_SpawnAttemptCount; // 0x006DC17C
+extern int g_SpawnNoTemplateCount; // 0x006DC180
+extern int g_SpawnSkipCount; // 0x006DC184
+extern int g_SpawnDensityRejectCount; // 0x006DC188
+extern int g_SpawnCanSpawnRejectCount; // 0x006DC18C
+extern int g_SpawnLocationFailCount; // 0x006DC190
+extern int g_SpawnCreateFailCount; // 0x006DC194
+extern int g_ResourceTypeCount; // 0x006DC1A0
+extern CResourceType *g_ResTypeEntries[MAX_RESOURCE_TYPES]; // 0x006DC1A4
+extern uint8_t *g_TemplateBodyTypes[0x1000]; // 0x006DC250
+extern uint16_t *g_RegionTemplateIds[0x800]; // 0x006E0250
+extern char g_TemplateNameBuf[64]; // 0x006E2250
+extern uint16_t g_RegionTemplateCount[0x800]; // 0x006E2290
+extern int8_t g_TemplateFlags[0x10000]; // 0x006E3290
+extern char *g_RegionNames[0x800]; // 0x006E4290
+extern uint16_t g_RegionTemplateCapacity[0x800]; // 0x006E6290
+extern int g_RegionNameCount; // 0x006E7290
+extern int g_ResTypeId_Meat; // 0x006E7294
+extern int g_ResTypeId_Water; // 0x006E7298
+extern int g_ResTypeId_Self; // 0x006E729C
+extern int g_ResTypeId_Humans; // 0x006E72A0
+extern int g_ResTypeId_Feathers; // 0x006E72A4
+extern int g_ResTypeId_Hide; // 0x006E72A8
+extern int g_ResTypeId_Wool; // 0x006E72AC
+extern int g_ResTypeId_Gold; // 0x006E72B0
+extern int g_ResTypeId_Magic; // 0x006E72B4
+extern int g_ResTypeId_Darkness; // 0x006E72B8
+extern int g_ResTypeId_Metal; // 0x006E72BC
+extern int g_ResTypeId_Cloth; // 0x006E72C0
+extern int g_ResTypeId_Leather; // 0x006E72C4
+extern int g_ResTypeId_Wood; // 0x006E72C8
+extern int g_ResTypeId_Good; // 0x006E72CC
+extern int g_ResTypeId_Evil; // 0x006E72D0
+extern int g_ResTypeId_CarnivoreMeat; // 0x006E72D4
+extern int g_ResTypeId_Jewels; // 0x006E72D8
+extern int g_ResTypeId_Danger; // 0x006E72DC
+extern int g_ResTypeId_Bone; // 0x006E72E0
+extern int g_ResTypeId_Weapon; // 0x006E72E4
+extern int g_SpawningInProgress; // 0x006E72EC
+extern int g_BuildingSpawnEntries; // 0x006E72F0
+extern int g_IsInitialSpawn; // 0x006E7654
+extern CResourceType *g_ResTypeHashTable[RES_TYPE_HASH_SIZE];
+extern char *g_ResourceTypeNames[MAX_RESOURCE_TYPES];
+
+char *CResourceType_GetInternalName(CResourceType *resType); // 0x00421180
+char *CResourceType_GetFoodName(CResourceType *resType); // 0x004211C0
+char *CResourceType_GetName1(CResourceType *resType); // 0x004211E0
+char *CResourceType_GetName2(CResourceType *resType); // 0x00421200
+char *CResourceType_GetName3(CResourceType *resType); // 0x00421220
+void CResourceType_SetInternalName(CResourceType *this, const char *name); // 0x0049DDA0
+void CResourceType_SetFoodName(CResourceType *this, const char *name); // 0x0049DDC0
+void CResourceType_SetShelterName(CResourceType *this, const char *name); // 0x0049DDF0
+void CResourceType_SetDesireName(CResourceType *this, const char *name); // 0x0049DE20
+void CResourceType_SetProductionName(CResourceType *this, const char *name); // 0x0049DE50
+void CResourceType_SetField288(CResourceType *this, int val); // 0x0049DE80
+void CResourceType_SetField28C(CResourceType *this, int val); // 0x0049DEA0
+void CEgg_Delete(CItem *item); // 0x0048510A
+void CEgg_Destructor(CItem *egg); // 0x00490557
+void CEgg_DropAtFeet(CItem *self, CLocation *loc); // 0x004905B5
+void CEgg_SetLocation(CItem *self, CLocation *loc); // 0x004905EC
+void *CEgg_ScalarDelete(CItem *self, int flags); // 0x004913B0
+int CResourceType_GetField288(CResourceType *resType); // 0x0049DEE0
+int CResourceType_GetField28C(CResourceType *resType); // 0x0049DF00
+CResourceType *CResourceType_Constructor(CResourceType *this); // 0x004A841F
+void CResourceType_Save(CResourceType *this, FILE *fp); // 0x004A84C7
+int HashResTypeName(const char *name); // 0x004A8684
+void CResourceTypeManager_RegisterType(CResourceType *rt); // 0x004A872D
+void CResourceTypeManager_SendAll(CItem *player); // 0x004A86B9
+CResourceType *CResourceTypeManager_FindByName(const char *name); // 0x004A87C3
+CResourceType *CResourceTypeManager_GetId(int index); // 0x004A8875
+CItem *CEgg_Constructor(CItem *egg); // 0x004B3180
+void Spawn_ScheduleRespawn(CLocation *loc, int info1, int info2); // 0x004853BD
+
+#endif /* EGG_H_ */
+
+
+=== egg.c ===
+[no switches or define groups found]
+
+=== bankdefs.h ===
+#ifndef BANKDEFS_H_
+#define BANKDEFS_H_
+
+#include <stdint.h>
+#include <stdio.h>
+
+__extension__ typedef struct CEntity CEntity;
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CResBankSet CResBankSet;
+__extension__ typedef struct CResBankSetMember CResBankSetMember;
+__extension__ typedef struct CResBankVertex CResBankVertex;
+
+/*
+ * Terrain set member (0x94 bytes). One entry in a CResBankSet's chain.
+ */
+struct CResBankSetMember {
+	int32_t subtype;                // 0x00 - interpretation depends on parent set type
+	int32_t tileId;                 // 0x04
+	char name[128];                 // 0x08
+	CResBankSetMember *prev;        // 0x88
+	CResBankSetMember *next;        // 0x8C
+	CResBankSet *parent;            // 0x90
+};
+
+#if __SIZEOF_POINTER__ == 4
+_Static_assert(sizeof(CResBankSetMember) == 0x94, "CResBankSetMember size mismatch");
+#endif
+
+/*
+ * Terrain set definition (0x98 bytes). Loaded from bankdefs.txt or
+ * bankdefs.mul and linked into the global list at g_ResBankSetListHead.
+ */
+struct CResBankSet {
+	int32_t type;                   // 0x00 - WALL(0),HOUSE(1),TREE(2),TERRAIN(3),
+	                                //        ROOF(4),FLATROOF(5),COASTLINE(6),TRANSITION(7)
+	int16_t hue;                    // 0x04
+	int16_t color;                  // 0x06
+	char name[128];                 // 0x08
+	int32_t memberCount;            // 0x88
+#if __SIZEOF_POINTER__ == 8
+	int32_t _pad64;                 // 64-bit alignment pad
+#endif
+	CResBankSetMember *memberTail;  // 0x8C
+	CResBankSet *next;              // 0x90
+	CResBankSet *prev;              // 0x94
+};
+
+#if __SIZEOF_POINTER__ == 4
+_Static_assert(sizeof(CResBankSet) == 0x98, "CResBankSet size mismatch");
+#endif
+
+/*
+ * Terrain vertex (0x24 bytes). Node in a 4-connected graph used to link
+ * terrain sets at (x, y) positions.
+ */
+// clang-format off
+struct CResBankVertex {
+	int16_t x;                      // 0x00
+	int16_t y;                      // 0x02
+	int32_t setIndex;               // 0x04 - index into global set list
+	int32_t vertexIndex;            // 0x08
+	int32_t n;                      // 0x0C - neighbour vertex index: north
+	int32_t s;                      // 0x10 - south
+	int32_t w;                      // 0x14 - west
+	int32_t e;                      // 0x18 - east
+#if __SIZEOF_POINTER__ == 8
+	int32_t _pad64;                 // 64-bit alignment pad
+#endif
+	CResBankVertex *listNext;       // 0x1C
+	CResBankVertex *listPrev;       // 0x20
+};
+// clang-format on
+
+#if __SIZEOF_POINTER__ == 4
+_Static_assert(sizeof(CResBankVertex) == 0x24, "CResBankVertex size mismatch");
+#endif
+
+/*
+ * Terrain distribution vertex (0x20 bytes on 32-bit). Linked list node
+ * consumed by CResBankManager_ProcessEntry for polygon fill, line draw,
+ * and interpolated curve passes.
+ */
+__extension__ typedef struct CDistribVertex CDistribVertex;
+// clang-format off
+struct CDistribVertex {
+	double x;                       // 0x00
+	double y;                       // 0x08
+	int32_t setIndex;               // 0x10 - index into CResBankSet global list
+#if __SIZEOF_POINTER__ == 8
+	uint8_t _pad14[4];              // 64-bit alignment pad
+#endif
+	CDistribVertex *next;           // 0x14
+	CDistribVertex *prev;           // 0x18
+	void *parent;                   // 0x1C - back-pointer to owning CDistribEntry
+};
+// clang-format on
+
+#if __SIZEOF_POINTER__ == 4
+_Static_assert(sizeof(CDistribVertex) == 0x20, "CDistribVertex size mismatch");
+#endif
+
+/*
+ * Terrain distribution entry (0x0C bytes on 32-bit). Holds a CDistribVertex
+ * chain and a mode flag; processed by CResBankManager_ProcessEntry.
+ */
+__extension__ typedef struct CDistribEntry CDistribEntry;
+struct CDistribEntry {
+	int32_t flag;                   // 0x00 - nonzero: polygon mode; zero: line/curve
+	int32_t count;                  // 0x04 - vertex/polygon count
+	CDistribVertex *headVertex;     // 0x08
+};
+
+#if __SIZEOF_POINTER__ == 4
+_Static_assert(sizeof(CDistribEntry) == 0x0C, "CDistribEntry size mismatch");
+#endif
+
+/*
+ * 0x00620468 - TerrainRule
+ *
+ * Entry in the terrain rule table (0x18 bytes per entry): pairs a
+ * terrain set index with an alternate index and four Z thresholds used
+ * by the spawn pipeline to pick the appropriate set at a given height.
+ */
+__extension__ typedef struct TerrainRule TerrainRule;
+struct TerrainRule {
+	int32_t setIndex;
+	int32_t altSetIndex;
+	int32_t z0;
+	int32_t z1;
+	int32_t z2;
+	int32_t z3;
+};
+
+extern int g_ResBankSpawnDefault; // 0x00620390
+extern double g_ResBankFillStep; // 0x006DA950
+extern int g_ResBankLineX; // 0x006DA95C
+extern CResBankVertex *g_ResBankVertexListHead; // 0x006DA964
+extern CResBankSet *g_ResBankSetListHead; // 0x006DA968
+extern TerrainRule g_TerrainRules[]; // 0xFFFFFFF1
+extern int g_ResBankLineY;
+
+CDistribVertex *CResBankVertex_GetNext(CDistribVertex *dv); // 0x0049E9DE
+CResBankSet *ResBankSet_FindByTypeAndColor(int type, int color); // 0x0049EA03
+CResBankSet *ResBankSet_LookupByIndex(int index); // 0x0049EA48
+int ResBankSet_LookupByName(const char *name); // 0x0049EAAD
+void CResBankSet_DumpSetInfo(CResBankSet *set, FILE *fp, int textMode); // 0x0049EB23
+int CResBankSet_ContainsMember(CResBankSet *set, int tileId, int subtype); // 0x0049EF98
+int CResBankSet_HasBodyType(CResBankSet *set, int bodyType); // 0x0049EFE7
+int CResBankSet_HasTransitionType(CResBankSet *set, int bodyType); // 0x0049F044
+int CResBankSet_GetMemberIndex(CResBankSet *set, int bodyType); // 0x0049F099
+CResBankSetMember *CResBankSet_GetTypeMember(CResBankSet *set, int subtype); // 0x0049F0DE
+void CResBankSetMember_DumpInfo(CResBankSetMember *member, CResBankSet *parent, FILE *fp, int textMode); // 0x0049F17D
+void CResBankSetMember_RemoveFromSpatialList(CResBankSetMember *member); // 0x0049FC46
+void CResBankVertex_DumpInfo(CResBankVertex *vertex, FILE *fp, int textMode); // 0x0049FCD4
+CResBankVertex *ResBankVertex_LookupByIndex(int vertexIndex); // 0x0049FFA2
+int CResBankVertex_ValidateConnections(CResBankVertex *vertex); // 0x0049FFD7
+void CResBankVertex_LinkConnections(CResBankVertex *vertex); // 0x004A0159
+void ResBankDistrib_MarkBlock(int mode, CEntity *entity, int x, int y); // 0x004A01F6
+void ResBankDistrib_SetStartPoint(int mode, CEntity *entity, double x, double y); // 0x004A030F
+void ResBankDistrib_DrawLine(int mode, CEntity *entity, double x, double y); // 0x004A0340
+void ResBankDistrib_FillQuad(int mode, CEntity *entity, double x1, double y1, double x2, double y2, double x3, double y3, double x4, double y4); // 0x004A0520
+void CResBankManager_ProcessEntry(CDistribEntry *entry, CEntity *entity); // 0x004A06D9
+void ResBankDistrib_PlaceStatic(int tileId, int x, int y, int hue); // 0x004A0FAB
+void ResBankDistrib_PlaceStaticNPC(int tileId, int x, int y, int hue, int heightOff); // 0x004A105E
+void ResBankDistrib_ScanBorderX(CResBankVertex *lower, CResBankVertex *upper, int xOff, int yOff); // 0x004A1115
+void ResBankDistrib_ScanBorderY(CResBankVertex *lower, CResBankVertex *upper, int xOff, int yOff); // 0x004A11B6
+void ResBankDistrib_ScanTransition(CResBankVertex *vertex, int xOff, int yOff); // 0x004A1256
+void ResBankManager_ScanNPCsForPlacementX(CResBankVertex *lower, CResBankVertex *upper, int xOff, int yOff); // 0x004A13EF
+void ResBankManager_ScanNPCsForPlacementY(CResBankVertex *lower, CResBankVertex *upper, int xOff, int yOff); // 0x004A18D5
+void ResBankDistrib_CreateAndPlace(int tileId, int x, int y, int z, int hue); // 0x004A1DC0
+int ResBankDistrib_CheckAdjacentTile(CResBankSet *set, int x, int y); // 0x004A1E1B
+void ResBankManager_SpawnPlacement(CItem *unused, CResBankSet *set, int x, int y); // 0x004A1EC5
+void ResBankManager_ApplyVertexBorders(CItem *arg); // 0x004A22C6
+
+#endif /* BANKDEFS_H_ */
+
+
+=== bankdefs.c (switch statements) ===
+// bankdefs.c lines 353-489:
+
+		parentType = parent->type;
+
+		switch (parentType) {
+		case 0: // WALL
+			if (strcasecmp(typeBuf, "NS(/)") == 0)
+				member->subtype = 0;
+			else if (strcasecmp(typeBuf, "EW(\\)") == 0)
+				member->subtype = 1;
+			else if (strcasecmp(typeBuf, "N_Corner") == 0)
+				member->subtype = 2;
+			else if (strcasecmp(typeBuf, "S_Corner") == 0)
+				member->subtype = 7;
+			else if (strcasecmp(typeBuf, "Roof_Bit_1") == 0)
+				member->subtype = 0xA;
+			else if (strcasecmp(typeBuf, "Roof_Bit_2") == 0)
+				member->subtype = 0xB;
+			else
+				member->subtype = 0xC;
+			break;
+
+		case 4: // ROOF
+			if (strcasecmp(typeBuf, "Piece_1") == 0)
+				member->subtype = 0;
+			else if (strcasecmp(typeBuf, "Piece_2") == 0)
+				member->subtype = 1;
+			else if (strcasecmp(typeBuf, "Piece_3") == 0)
+				member->subtype = 2;
+			else if (strcasecmp(typeBuf, "Piece_4") == 0)
+				member->subtype = 3;
+			else if (strcasecmp(typeBuf, "Piece_5") == 0)
+				member->subtype = 4;
+			else if (strcasecmp(typeBuf, "Piece_6") == 0)
+				member->subtype = 5;
+			else if (strcasecmp(typeBuf, "Piece_7") == 0)
+				member->subtype = 6;
+			else if (strcasecmp(typeBuf, "Piece_8") == 0)
+				member->subtype = 7;
+			else if (strcasecmp(typeBuf, "SW_Join") == 0)
+				member->subtype = 8;
+			else if (strcasecmp(typeBuf, "NE_Join") == 0)
+				member->subtype = 9;
+			else if (strcasecmp(typeBuf, "NW_Join") == 0)
+				member->subtype = 0xA;
+			else if (strcasecmp(typeBuf, "SE_Join") == 0)
+				member->subtype = 0xB;
+			else if (strcasecmp(typeBuf, "X_Join") == 0)
+				member->subtype = 0xC;
+			else if (strcasecmp(typeBuf, "N_T") == 0)
+				member->subtype = 0xD;
+			else if (strcasecmp(typeBuf, "S_T") == 0)
+				member->subtype = 0xE;
+			else if (strcasecmp(typeBuf, "W_T") == 0)
+				member->subtype = 0xF;
+			else if (strcasecmp(typeBuf, "E_T") == 0)
+				member->subtype = 0x10;
+			else
+				member->subtype = 0x11;
+			break;
+
+		case 6: // COASTLINE
+			if (strcasecmp(typeBuf, "Bank_TL-BR") == 0)
+				member->subtype = 0;
+			else if (strcasecmp(typeBuf, "Bank_TR-BL") == 0)
+				member->subtype = 1;
+			else if (strcasecmp(typeBuf, "Bank_T-B") == 0)
+				member->subtype = 2;
+			else if (strcasecmp(typeBuf, "Edge_TL-Bank_BR_1") == 0)
+				member->subtype = 3;
+			else if (strcasecmp(typeBuf, "Edge_TL-Bank_BR_2") == 0)
+				member->subtype = 4;
+			else if (strcasecmp(typeBuf, "Edge_TR-Bank_BL_1") == 0)
+				member->subtype = 5;
+			else if (strcasecmp(typeBuf, "Edge_TR-Bank_BL_2") == 0)
+				member->subtype = 6;
+			else if (strcasecmp(typeBuf, "Edge_BL-Bank_TR_1") == 0)
+				member->subtype = 7;
+			else if (strcasecmp(typeBuf, "Edge_BL-Bank_TR_2") == 0)
+				member->subtype = 8;
+			else if (strcasecmp(typeBuf, "Edge_BR-Bank_TL_1") == 0)
+				member->subtype = 9;
+			else if (strcasecmp(typeBuf, "Edge_BR-Bank_TL_2") == 0)
+				member->subtype = 0xA;
+			else if (strcasecmp(typeBuf, "Edge_T-Bank_B") == 0)
+				member->subtype = 0xB;
+			else if (strcasecmp(typeBuf, "Edge_L-Bank_R") == 0)
+				member->subtype = 0xC;
+			else if (strcasecmp(typeBuf, "Edge_R-Bank_L") == 0)
+				member->subtype = 0xD;
+			else if (strcasecmp(typeBuf, "Edge_B-Bank_T") == 0)
+				member->subtype = 0xE;
+			else if (strcasecmp(typeBuf, "Ravine_Width") == 0)
+				member->subtype = 0xF;
+			else if (strcasecmp(typeBuf, "Ravine_Floor_Tile") == 0)
+				member->subtype = 0x10;
+			else
+				member->subtype = 0x11;
+			break;
+
+		case 7: // TRANSITION
+			if (strcasecmp(typeBuf, "Tile_1") == 0)
+				member->subtype = 0;
+			else if (strcasecmp(typeBuf, "Tile_2") == 0)
+				member->subtype = 1;
+			else if (strcasecmp(typeBuf, "2_Corner_Top") == 0)
+				member->subtype = 2;
+			else if (strcasecmp(typeBuf, "2_Corner_Right") == 0)
+				member->subtype = 3;
+			else if (strcasecmp(typeBuf, "2_Corner_Bottom") == 0)
+				member->subtype = 4;
+			else if (strcasecmp(typeBuf, "2_Corner_Left") == 0)
+				member->subtype = 5;
+			else if (strcasecmp(typeBuf, "1_Corner_Top") == 0)
+				member->subtype = 6;
+			else if (strcasecmp(typeBuf, "1_Corner_Right") == 0)
+				member->subtype = 7;
+			else if (strcasecmp(typeBuf, "1_Corner_Bottom") == 0)
+				member->subtype = 8;
+			else if (strcasecmp(typeBuf, "1_Corner_Left") == 0)
+				member->subtype = 9;
+			else if (strcasecmp(typeBuf, "2_TR-1_BL") == 0)
+				member->subtype = 0xA;
+			else if (strcasecmp(typeBuf, "1_TL-2_BR") == 0)
+				member->subtype = 0xB;
+			else if (strcasecmp(typeBuf, "1_TR-2_BL") == 0)
+				member->subtype = 0xC;
+			else if (strcasecmp(typeBuf, "2_TL-1_BR") == 0)
+				member->subtype = 0xD;
+			else
+				member->subtype = 0xE;
+			break;
+
+		default:
+			// Cases 1,2,3,5: no subtype parsing
+			break;
+		}
+
+
+=== rundir/bankdefs.txt ===
+factor 75
+positive dirt
+positive forest
+positive grass
+positive jungle
+positive lava
+positive metal
+positive caves
+positive dungeons
+positive mountains
+positive sand
+positive snow
+positive swamp
+positive water
+positive coastline
+positive cloth
+positive fish
+positive gold
+positive weapon
+positive wood
+positive food
+positive foliage
+set 1030 1282 all * 2
+set 1030 1282 gold * 3
+set 1096 3588 all * 2
+set 1096 3588 gold * 2
+set 1290 3668 all * 2
+set 1290 3668 gold * 2
+set 1382 3950 all * 2
+set 1382 3950 gold * 2
+set 1794 2584 all * 2
+set 1794 2584 gold * 2
+set 2305 257 all * 2
+set 2305 257 gold * 2
+set 2688 257 all * 2
+set 2688 257 gold *2
+set 2858 257 all * 2
+set 2858 257 gold * 2
+set 247 746 all * 2
+set 247 746 gold * 2
+set 2618 2082 all * 2
+set 2618 2082 gold * 2
+set 264 1108 all * 2
+set 264 1108 gold * 2
+set 2858 3332 all * 2
+set 2858 3332 gold * 2
+set 3464 1042 all * 2
+set 3464 1042 gold * 2
+set 3574 2468 all * 2
+set 3574 2468 gold * 2
+set 363 948 all * 2
+set 363 948 gold * 2
+set 3650 1042 all * 2
+set 3650 1042 gold * 2
+set 3650 2054 all * 2
+set 3650 2054 gold * 2
+set 422 804 all * 2
+set 422 804 gold * 2
+set 4271 917 all * 2
+set 4271 917 gold * 2
+set 4366 1046 all * 2
+set 4366 1046 gold * 2
+set 4397 1446 all * 2
+set 4397 1446 gold * 2
+set 4512 917 all * 2
+set 4512 917 gold * 2
+set 4529 842 all * 2
+set 4529 842 gold * 2
+set 4545 1480 all * 2
+set 4545 1480 gold * 2
+set 4600 1170 all * 2
+set 4600 1170 gold * 2
+set 4615 1282 all * 2
+set 4615 1282 gold * 2
+set 4659 1386 all * 2
+set 4659 1386 gold * 2
+set 486 948 all * 2
+set 486 948 gold * 2
+set 544 2122 all * 2
+set 544 2122 gold * 2
+set 705 936 all * 2
+set 705 936 gold * 2
+set 2305 257 all * 2
+set 2305 257 gold * 2
+set 543 2207 gold + 530000
+set 551 2199 gold + 530000
+set 561 1009 gold + 530000
+set 622 2167 gold + 530000
+set 623 2151 gold + 530000
+set 1423 3815 gold + 530000
+set 1428 1592 gold + 530000
+set 1431 3823 gold + 530000
+set 2415 519 gold + 530000
+set 2505 465 gold + 530000
+set 2514 473 gold + 530000
+set 2624 2096 gold + 530000
+set 2833 935 gold + 530000
+set 2911 791 gold + 530000
+set 2911 791 gold + 530000
+set 2911 791 gold + 530000
+set 2935 3495 gold + 530000
+set 3544 1192 gold + 530000
+set 3712 2120 gold + 530000
+set 4407 1079 gold + 530000
+min meat 5000
+max meat 9000
+min carnivoremeat 5000
+max carnivoremeat 9000
+set 5125 8 all / 2
+set 5143 213 / 2
+set 5637 515 all / 2
+set 5766 515 all / 2
+set 5377 514 all / 2
+set 5376 645 all / 2
+set 5898 16 all / 2
+set 5902 138 all / 2
+set 6018 134 all / 2
+set 6022 22 all / 2
+set 5380 4 all / 2
+set 5502 2 all / 2
+set 5378 134 all / 2
+set 5632 2 all / 2
+set 5379 1794 all / 2
+set 5120 768 all / 2
+set 5126 518 all / 2
+set 5124 644 all / 2
+set 5267 525 all / 2
+set 5267 641 all / 2
+set 5248 644 all / 2
+set 5377 771 all / 2
+set 5530 771 all / 2
+set 5381 1948 all / 2
+set 5520 1948 all / 2
+set 5511 1795 all / 2
+set 5530 1795 all / 2
+min cloth 250000
+min food 500000
+min fish 200000
+min gold 100000
+min metal 250000
+min water 750000
+min wood 200000
+min weapon 100000
+min good 100000
+min evil 100000
+min neutral 100000
+
+

@@ -1,0 +1,1590 @@
+You are analyzing decompiled C source code from the Ultima Online demo server (June 1998, binary "ouo"). This is reverse-engineered code — integer constants that were originally enums lost their names during decompilation.
+
+Your task: identify ALL integer constants that clearly belong to a named enum — i.e. discrete values forming a logical named set. Prioritise switch-statement cases, then #define sequences, then magic integers in comparisons.
+
+**ALREADY DEFINED — skip these entirely:**
+- EntityTypeTag (ETYPE_ITEM=1, ETYPE_CONTAINER=2, ETYPE_WEAPON=3, ETYPE_MOBILE=4, ETYPE_NPC=5, ETYPE_PLAYER=6, ETYPE_SHOPKEEPER=7, ETYPE_GUARD=12, ETYPE_MULTI=8, ETYPE_EGG=9, ETYPE_SIGNPOST=10, ETYPE_BBOARD=11)
+- EventType (in entity.h)
+- AccountFlag bitmask (in account.h)
+- ItemFlag bitmask (in item.h)
+- FeatureFlag bitmask (in feature.h)
+- MobileFlag bitmask (in mobile.h)
+- PlayerFlag bitmask (in player.h)
+- TileFlag, LandTileFlag, TerrainTileFlag bitmasks (in terrain.h)
+- CipherType, GameCipher, Protocol (in version.h)
+- PacketType_* — inbound opcodes (in packet_handler.h)
+- TIMER_EVENT_* #defines (in timer.h) — these SHOULD become an enum, note that
+- VT_* #defines in vtable.h — vtable byte offsets, keep as #define
+
+**DO NOT include:**
+- Bitmask / flag values (those are bit-OR'd together, not mutually exclusive)
+- Sizes, counts, buffer lengths, array dimensions
+- Version numbers, magic file signatures
+- Crypto constants
+
+**OUTPUT FORMAT — output ONLY markdown, nothing else:**
+
+For each enum candidate:
+
+## CandidateName
+**Source:** file.c:line-range
+**Usage:** one-line description of what this discriminates
+**Confidence:** high | medium | low
+
+| Member | Value | Notes |
+|--------|-------|-------|
+| MEMBER_A | 0 | brief context |
+| MEMBER_B | 1 | brief context |
+
+---
+
+If a section has no new candidates: write *No new enum candidates.*
+
+**THIS GROUP FOCUS:** Animation command types (anim.c switch on cmd->type), combat result codes (hit/miss/block/die), swing types, skill IDs as integer indices (cross-ref skills.txt order), damage types.
+
+=== anim.h ===
+#ifndef ANIM_H_
+#define ANIM_H_
+
+#include <stdint.h>
+
+#include "location.h"
+
+__extension__ typedef struct CLocation CLocation;
+__extension__ typedef struct SeqLocNode SeqLocNode;
+__extension__ typedef struct SeqCmdNode SeqCmdNode;
+__extension__ typedef struct AnimSequence AnimSequence;
+
+/*
+ * Singly-linked list node holding a location for AnimSequence broadcast.
+ */
+struct SeqLocNode {
+	CLocation loc;
+	uint16_t pad;
+	struct SeqLocNode *next;
+};
+
+/*
+ * Singly-linked list node holding a typed command with raw payload.
+ * The payload length is not stored; each handler knows its data size.
+ */
+struct SeqCmdNode {
+	uint8_t type;
+	uint8_t _pad[3];
+#if __SIZEOF_POINTER__ == 8
+	uint8_t _pad64[4];      // 64-bit alignment pad
+#endif
+	uint8_t *data;
+	struct SeqCmdNode *next;
+};
+
+/*
+ * Queued animation sequence: a list of locations to broadcast on and a
+ * list of effect/animation/sound commands to dispatch.
+ */
+struct AnimSequence {
+	int state;
+#if __SIZEOF_POINTER__ == 8
+	int _pad64;             // 64-bit alignment pad
+#endif
+	SeqLocNode *locList;
+	SeqCmdNode *cmdList;
+};
+
+void AnimSequence_Process(uint8_t actionId); // 0x004CF68E
+void AnimSequence_Clear(void); // 0x004D0099
+void AnimSequence_AddLocation(CLocation *loc); // 0x004D013D
+void AnimSequence_AddCommand(uint8_t type, const uint8_t *data, uint32_t dataSize); // 0x004D024D
+
+#endif /* ANIM_H_ */
+
+
+=== anim.c ===
+/*
+ * Animation queue - time-ordered animation and sound effect dispatch.
+ *
+ * Queues AnimEffect nodes keyed on a future tick and, on expiry, fans
+ * the effect out to every client within range via the appropriate
+ * packet builder.
+ */
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "anim.h"
+#include "dat.h"
+#include "packet_manager.h"
+#include "player.h"
+#include "wombat.h"
+
+static void AnimSequence_Destructor(AnimSequence *this); // 0x004CF67B
+static AnimSequence *AnimSequence_Constructor(AnimSequence *this); // 0x004CF650
+
+/*
+ * 0x004CF650 - AnimSequence::AnimSequence
+ *
+ * Initializes state and the location and command lists to empty.
+ */
+static __attribute__((unused)) AnimSequence *
+AnimSequence_Constructor(AnimSequence *this)
+{
+	this->state = 0;
+	this->locList = NULL;
+	this->cmdList = NULL;
+	return this;
+}
+/*
+ * 0x004CF67B - AnimSequence::~AnimSequence
+ *
+ * Delegates to AnimSequence::Clear.
+ */
+static __attribute__((unused)) void
+AnimSequence_Destructor(AnimSequence *this)
+{
+	USED(this);
+	AnimSequence_Clear();
+}
+
+/*
+ * 0x004CF68E - AnimSequence::Process
+ *
+ * Plays the queued animation sequence. Broadcasts SEQUENCE(0) to all
+ * stored locations, dispatches each cmdList entry to the matching
+ * effect/animation/sound helper, then broadcasts SEQUENCE(actionId).
+ */
+void
+AnimSequence_Process(uint8_t actionId)
+{
+	CLocation loc1, loc2;
+	uint8_t seqBuf[4];
+	uint8_t effectBuf[28];
+	uint8_t animBuf[14];
+	SeqCmdNode *cmd;
+	uint8_t *data;
+	uint32_t serial;
+	uint32_t serial2;
+	uint32_t itemID;
+	uint32_t speed;
+	uint32_t duration;
+	uint32_t hue;
+	uint32_t renderMode;
+	uint32_t soundID;
+	uint32_t volume;
+	CItem *entity;
+
+	CLocation_Init(&loc1);
+	CLocation_Init(&loc2);
+
+	PacketManager_MakePacket_SEQUENCE(seqBuf, 0);
+	AnimSequence_BroadcastNearby(seqBuf, g_AnimSequence.locList, 0x12);
+
+	cmd = g_AnimSequence.cmdList;
+	while (cmd != NULL) {
+		data = cmd->data;
+
+		switch (cmd->type) {
+		case 0: // doLocAnimation: EFFECT type 2, single broadcast
+			memcpy(&itemID, data, 4);
+			data += 4;
+			memcpy(&loc1, data, 6);
+			data += 6;
+			memcpy(&speed, data, 4);
+			data += 4;
+			memcpy(&duration, data, 4);
+			data += 4;
+			memcpy(&hue, data, 4);
+			data += 4;
+			memcpy(&renderMode, data, 4);
+			data += 4;
+			PacketManager_MakePacket_EFFECT(effectBuf, 2, 0, 0, (uint16_t)itemID, loc1.x, loc1.y, (uint8_t)loc1.z, loc1.x, loc1.y, (uint8_t)loc1.z, (uint8_t)speed,
+			        (uint8_t)duration, (uint8_t)hue, (uint8_t)renderMode, 1, 0);
+			SendPacketInRange(effectBuf, &loc1, 0x12);
+			break;
+
+		case 1: // doMobAnimation: EFFECT type 3, single broadcast
+			memcpy(&serial, data, 4);
+			data += 4;
+			memcpy(&itemID, data, 4);
+			data += 4;
+			memcpy(&loc1, data, 6);
+			data += 6;
+			memcpy(&speed, data, 4);
+			data += 4;
+			memcpy(&duration, data, 4);
+			data += 4;
+			memcpy(&hue, data, 4);
+			data += 4;
+			memcpy(&renderMode, data, 4);
+			data += 4;
+			PacketManager_MakePacket_EFFECT(effectBuf, 3, serial, 0, (uint16_t)itemID, loc1.x, loc1.y, (uint8_t)loc1.z, loc1.x, loc1.y, (uint8_t)loc1.z, (uint8_t)speed,
+			        (uint8_t)duration, (uint8_t)hue, (uint8_t)renderMode, 1, 0);
+			SendPacketInRange(effectBuf, &loc1, 0x12);
+			break;
+
+		case 2: // doLightning: EFFECT type 1, single broadcast
+			memcpy(&serial, data, 4);
+			data += 4;
+			memcpy(&loc1, data, 6);
+			data += 6;
+			PacketManager_MakePacket_EFFECT(effectBuf, 1, serial, 0, 0, loc1.x, loc1.y, (uint8_t)loc1.z, loc1.x, loc1.y, (uint8_t)loc1.z, 0, 0, 0, 0, 0, 0);
+			SendPacketInRange(effectBuf, &loc1, 0x12);
+			break;
+
+		case 3: // doMissile_Loc2Loc: EFFECT type 0, dual broadcast
+			memcpy(&loc1, data, 6);
+			data += 6;
+			memcpy(&loc2, data, 6);
+			data += 6;
+			memcpy(&itemID, data, 4);
+			data += 4;
+			memcpy(&speed, data, 4);
+			data += 4;
+			memcpy(&duration, data, 4);
+			data += 4;
+			memcpy(&hue, data, 4);
+			data += 4;
+			PacketManager_MakePacket_EFFECT(effectBuf, 0, 0, 0, (uint16_t)itemID, loc1.x, loc1.y, (uint8_t)loc1.z, loc2.x, loc2.y, (uint8_t)loc2.z, (uint8_t)speed, 0,
+			        0, 0, (uint8_t)duration, (uint8_t)hue);
+			CPlayerList_BroadcastToTwoLocs(effectBuf, &loc1, &loc2, 0x12, NULL);
+			break;
+
+		case 4: // doMissile_Loc2Mob: EFFECT type 0, dual broadcast
+			memcpy(&serial, data, 4);
+			data += 4;
+			memcpy(&itemID, data, 4);
+			data += 4;
+			memcpy(&loc1, data, 6);
+			data += 6;
+			memcpy(&loc2, data, 6);
+			data += 6;
+			memcpy(&speed, data, 4);
+			data += 4;
+			memcpy(&duration, data, 4);
+			data += 4;
+			memcpy(&hue, data, 4);
+			data += 4;
+			PacketManager_MakePacket_EFFECT(effectBuf, 0, 0, serial, (uint16_t)itemID, loc1.x, loc1.y, (uint8_t)loc1.z, loc2.x, loc2.y, (uint8_t)loc2.z, (uint8_t)speed,
+			        0, 0, 0, (uint8_t)duration, (uint8_t)hue);
+			CPlayerList_BroadcastToTwoLocs(effectBuf, &loc1, &loc2, 0x12, NULL);
+			break;
+
+		case 5: // doMissile_Mob2Loc: EFFECT type 0, dual broadcast
+			memcpy(&serial, data, 4);
+			data += 4;
+			memcpy(&itemID, data, 4);
+			data += 4;
+			memcpy(&loc1, data, 6);
+			data += 6;
+			memcpy(&loc2, data, 6);
+			data += 6;
+			memcpy(&speed, data, 4);
+			data += 4;
+			memcpy(&duration, data, 4);
+			data += 4;
+			memcpy(&hue, data, 4);
+			data += 4;
+			PacketManager_MakePacket_EFFECT(effectBuf, 0, serial, 0, (uint16_t)itemID, loc1.x, loc1.y, (uint8_t)loc1.z, loc2.x, loc2.y, (uint8_t)loc2.z, (uint8_t)speed,
+			        0, 0, 0, (uint8_t)duration, (uint8_t)hue);
+			CPlayerList_BroadcastToTwoLocs(effectBuf, &loc1, &loc2, 0x12, NULL);
+			break;
+
+		case 6: // doMissile_Mob2Mob: EFFECT type 0, dual broadcast
+			memcpy(&serial, data, 4);
+			data += 4;
+			memcpy(&serial2, data, 4);
+			data += 4;
+			memcpy(&itemID, data, 4);
+			data += 4;
+			memcpy(&loc1, data, 6);
+			data += 6;
+			memcpy(&loc2, data, 6);
+			data += 6;
+			memcpy(&speed, data, 4);
+			data += 4;
+			memcpy(&duration, data, 4);
+			data += 4;
+			memcpy(&hue, data, 4);
+			data += 4;
+			PacketManager_MakePacket_EFFECT(effectBuf, 0, serial, serial2, (uint16_t)itemID, loc1.x, loc1.y, (uint8_t)loc1.z, loc2.x, loc2.y, (uint8_t)loc2.z,
+			        (uint8_t)speed, 0, 0, 0, (uint8_t)duration, (uint8_t)hue);
+			CPlayerList_BroadcastToTwoLocs(effectBuf, &loc1, &loc2, 0x12, NULL);
+			break;
+
+		case 7: // animateMobile: ANIM packet, single broadcast
+			memcpy(&serial, data, 4);
+			data += 4;
+			memcpy(&loc1, data, 6);
+			data += 6;
+			memcpy(&itemID, data, 4);
+			data += 4;
+			memcpy(&speed, data, 4);
+			data += 4;
+			memcpy(&duration, data, 4);
+			data += 4;
+			memcpy(&hue, data, 4);
+			data += 4;
+			memcpy(&renderMode, data, 4);
+			data += 4;
+			PacketManager_MakePacket_ANIM(animBuf, serial, (uint16_t)itemID, (uint16_t)speed, (uint16_t)duration, (uint8_t)hue, (uint8_t)renderMode, 0);
+			SendPacketInRange(animBuf, &loc1, 0x12);
+			break;
+
+		case 8: // sfx: PlaySoundAtLocation
+			memcpy(&loc1, data, 6);
+			data += 6;
+			memcpy(&soundID, data, 4);
+			data += 4;
+			memcpy(&volume, data, 4);
+			data += 4;
+			PlaySoundAtLocation(&loc1, (uint16_t)soundID, (uint16_t)volume);
+			break;
+
+		case 9: // sfxTo: SendSoundToEntity
+			memcpy(&entity, data, 4);
+			data += 4;
+			memcpy(&soundID, data, 4);
+			data += 4;
+			memcpy(&volume, data, 4);
+			data += 4;
+			SendSoundToEntity(entity, soundID, (uint16_t)volume);
+			break;
+		}
+
+		cmd = cmd->next;
+	}
+
+	if ((actionId & 0xFF) < 1)
+		actionId = 1;
+	PacketManager_MakePacket_SEQUENCE(seqBuf, actionId);
+	AnimSequence_BroadcastNearby(seqBuf, g_AnimSequence.locList, 0x12);
+}
+
+/*
+ * 0x004D0099 - AnimSequence::Clear
+ *
+ * Resets state and frees every node in locList and cmdList.
+ */
+void
+AnimSequence_Clear(void)
+{
+	SeqLocNode *lnext;
+	SeqCmdNode *cnext;
+
+	g_AnimSequence.state = 0;
+	while (g_AnimSequence.locList != NULL) {
+		lnext = g_AnimSequence.locList->next;
+		free(g_AnimSequence.locList);
+		g_AnimSequence.locList = lnext;
+	}
+	while (g_AnimSequence.cmdList != NULL) {
+		cnext = g_AnimSequence.cmdList->next;
+		if (g_AnimSequence.cmdList->data != NULL)
+			free(g_AnimSequence.cmdList->data);
+		free(g_AnimSequence.cmdList);
+		g_AnimSequence.cmdList = cnext;
+	}
+}
+
+/*
+ * 0x004D013D - AnimSequence::AddLocation
+ *
+ * Appends loc to locList if not already present.
+ */
+void
+AnimSequence_AddLocation(CLocation *loc)
+{
+	SeqLocNode *cur, *node, *tail;
+
+	for (cur = g_AnimSequence.locList; cur != NULL; cur = cur->next) {
+		if (cur->loc.x == loc->x && cur->loc.y == loc->y && cur->loc.z == loc->z)
+			return; /* already have this location */
+	}
+	node = (SeqLocNode *)malloc(sizeof(SeqLocNode));
+	if (node != NULL)
+		CLocation_Init(&node->loc);
+	CLocation_CopyFrom(&node->loc, loc);
+	node->next = NULL;
+	if (g_AnimSequence.locList == NULL) {
+		g_AnimSequence.locList = node;
+	} else {
+		for (tail = g_AnimSequence.locList; tail->next != NULL; tail = tail->next)
+			;
+		tail->next = node;
+	}
+}
+
+/*
+ * 0x004D024D - AnimSequence::AddCommand
+ *
+ * Allocates a new cmdList node carrying type and a copy of data, appends it.
+ */
+void
+AnimSequence_AddCommand(uint8_t type, const uint8_t *data, uint32_t dataSize)
+{
+	SeqCmdNode *node, *tail;
+
+	node = (SeqCmdNode *)malloc(sizeof(SeqCmdNode));
+	node->type = type;
+	node->data = (uint8_t *)malloc(dataSize);
+	memcpy(node->data, data, dataSize);
+	node->next = NULL;
+	if (g_AnimSequence.cmdList == NULL) {
+		g_AnimSequence.cmdList = node;
+	} else {
+		for (tail = g_AnimSequence.cmdList; tail->next != NULL; tail = tail->next)
+			;
+		tail->next = node;
+	}
+}
+
+
+=== combat.h ===
+#ifndef COMBAT_H_
+#define COMBAT_H_
+
+#include <stdint.h>
+
+#include "cstring.h"
+
+__extension__ typedef struct CDataBuffer CDataBuffer;
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CLocation CLocation;
+__extension__ typedef struct CMobile CMobile;
+
+/*
+ * Terrain lookup cache (0x808 bytes): count, 0x200 uint32_t entries,
+ * trailing dword.
+ */
+__extension__ typedef struct CTerrainLookup CTerrainLookup;
+struct CTerrainLookup {
+	uint32_t count;                 // 0x000
+	uint32_t entries[0x200];        // 0x004
+	uint32_t field_804;             // 0x804
+};
+
+/*
+ * CWeaponItem layout (extends CItem at offset 0x50). The binary subclasses
+ * CItem for equippable items; since CContainer reuses the same region for
+ * container fields, only non-container items store weapon data here.
+ *
+ *   0x50: weaponDefId - index into g_WeaponManager
+ *   0x51-0x53: damage dice (CDiceRoll) - per-item override
+ *   0x54: quality - item quality modifier
+ *   0x55: durability - decremented by combat (0x004DF71F)
+ *   0x56: baseAC - base armor class / max durability denominator
+ */
+
+/*
+ * Aggression context (0x20 bytes). Filled on the stack by vtable[0x19C]
+ * FillAggroInfo and passed to vtable[0x188] CanBeFreelyAggressed.
+ */
+__extension__ typedef struct AggroInfo {
+	CItem *entity;          // 0x00 - resolved entity (CPlayer* at runtime)
+	uint32_t serial;        // 0x04 - player or controller serial
+	uint32_t guildstoneId;  // 0x08 - guildstoneId or controllerGuild
+	int guildType;          // 0x0C - guildType or controllerGuildType
+#if __SIZEOF_POINTER__ == 8
+	int _pad64;             // 64-bit alignment pad
+#endif
+	CString name;           // 0x10
+} AggroInfo;
+
+/*
+ * Inner node: one target a combatant is currently tracking.
+ */
+__extension__ typedef struct CCombatSubNode CCombatSubNode;
+struct CCombatSubNode {
+	CCombatSubNode *next;   // 0x00
+	CCombatSubNode *prev;   // 0x04
+	CMobile *mob;           // 0x08
+};
+
+/*
+ * Outer node: one combatant and the sub-list of targets it is engaged with.
+ */
+__extension__ typedef struct CCombatEventNode CCombatEventNode;
+struct CCombatEventNode {
+	CCombatSubNode *subHead;        // 0x00
+	CCombatEventNode *next;         // 0x04
+	CCombatEventNode *prev;         // 0x08
+	CMobile *mob;                   // 0x0C
+	char name[84];                  // 0x10
+};
+
+/*
+ * Head of the combat event scheduler (g_CombatEventList at 0x006990A8).
+ * A doubly-linked list of CCombatEventNode combatants, each owning a
+ * doubly-linked list of CCombatSubNode targets. CMobile_Destructor
+ * removes all references to the dying mob.
+ */
+__extension__ typedef struct CCombatEventList CCombatEventList;
+struct CCombatEventList {
+	CCombatEventNode *head;         // 0x00
+};
+
+extern CCombatEventList g_CombatEventList; // 0x006990A8
+
+int IsCoordInDiamond(int x, int y, int x1, int y1, int x2, int y2); // 0x004430D9
+int IsCoordInRect(int x, int y, int x1, int y1, int x2, int y2); // 0x00443138
+int Mobile_IsFacingEntity(CMobile *mob1, CMobile *mob2); // 0x00443166
+int RadianToUODir(float angle); // 0x0044320E
+int CMobile_GetWeaponSkill(CMobile *mob, CItem *weapon); // 0x004433AE
+int CMobile_CalcDamage(CMobile *attacker, CItem *weapon); // 0x00443449
+void Combat_PlayWeaponHitSfx(CItem *unused, CItem *target, CItem *weapon); // 0x00443674
+void Combat_PlayMeleeMissSfx(CItem *attacker, CItem *unused, CItem *weapon); // 0x004436A8
+void Combat_PlaySwingAnimation(CMobile *mob, CItem *weapon, CMobile *target); // 0x00443EBC
+int Combat_CalcArmorClass(CMobile *mob); // 0x004444EB
+int Combat_DamageResolve(CMobile *attacker, CMobile *target, int damage, CItem *weapon, int flag); // 0x004453A2
+int CMobile_GetWeaponSpeed(CMobile *mob); // 0x00445901
+int CMobile_GetSwingState(CMobile *this); // 0x0044596D
+int CMobile_AdvanceSwingState(CMobile *mob); // 0x00445981
+void CMobile_SetSwingState(CMobile *mob, int state); // 0x00445AB0
+void CMobile_SwingResolve(CMobile *mob); // 0x00445AF5
+void CombatInitiate(CMobile *attacker, CMobile *target, int flag); // 0x004466D9
+int CCombatEventList_AddNode(CCombatEventList *list, CMobile *mob, const char *name); // 0x004603B9
+int CCombatEventList_RemoveNode(CCombatEventList *list, CMobile *mob); // 0x004604AB
+int CCombatEventList_ToggleSub(CCombatEventList *list, CMobile *ownerMob, CMobile *targetMob); // 0x00460559
+CCombatEventNode *CCombatEventList_FindByMob(CCombatEventList *list, CMobile *mob); // 0x004605B8
+int CCombatEventList_RemoveSubByOwner(CCombatEventList *list, CMobile *ownerMob, CMobile *targetMob); // 0x004605FA
+CMobile *CCombatEventList_FindAttackerOf(CCombatEventList *list, CMobile *mob); // 0x00460648
+void CCombatEventList_RemoveMob(CCombatEventList *list, CMobile *mob); // 0x004606A3
+int CCombatEventNode_RemoveSub(CCombatEventNode *node, CMobile *mob); // 0x004608A6
+void CDataBuffer_Constructor(CDataBuffer *b); // 0x004609A0
+void CDataBuffer_Destructor(CDataBuffer *b); // 0x004609D4
+void CDataBuffer_Append(CDataBuffer *b, const void *src, int srcLen); // 0x004609F5
+int ProcessCrimeWitness(CLocation *crimeLoc, CMobile *criminal, CMobile *victim, const char *callbackName, int delay, int priority, int crimeType); // 0x00460C62
+int CombatManager_InitiateCombat(CMobile *attacker, CMobile *target); // 0x0046121C
+int CombatManager_CallGuards(CItem *mob, CLocation *loc, CItem *target, int range); // 0x004613E6
+int CMobile_CanBeFreelyAggressedBy(CMobile *victim, CMobile *attacker); // 0x0048F6D6
+int CMobile_CanBeFreelyAggressed_Impl(CMobile *victim, CMobile *attacker, AggroInfo *info); // 0x0048F75D
+
+#endif /* COMBAT_H_ */
+
+
+=== combat.c (switch statements) ===
+// combat.c lines 658-677:
+	if ((CEntity_GetBodyType((CItem *)mob) & 0xFFFF) == 0x0C) {
+		int r = GetRandomRange(1, 4);
+		repeat = 1;
+		switch (r) {
+		case 1:
+			animId = 4;
+			break;
+		case 2:
+			animId = 5;
+			break;
+		case 3:
+			animId = 6;
+			break;
+		case 4:
+			animId = 12;
+			frameCount = 15;
+			repeat = 0;
+			break;
+		}
+	} else if ((CEntity_GetBodyType((CItem *)mob) & 0xFFFF) == 5) {
+
+---
+// combat.c lines 678-692:
+		animId = 4;
+	} else if ((CEntity_GetBodyType((CItem *)mob) & 0xFFFF) < 0x96) {
+		int r = GetRandomRange(1, 3);
+		switch (r) {
+		case 1:
+			animId = 4;
+			break;
+		case 2:
+			animId = 5;
+			break;
+		case 3:
+			animId = 6;
+			break;
+		}
+	} else if ((CEntity_GetBodyType((CItem *)mob) & 0xFFFF) < 0xC8) {
+
+---
+// combat.c lines 694-707:
+			return;
+		{
+			int r = GetRandomRange(1, 2);
+			switch (r) {
+			case 1:
+				animId = 5;
+				frameCount = 15;
+				break;
+			case 2:
+				animId = 6;
+				frameCount = 20;
+				break;
+			}
+		}
+
+---
+// combat.c lines 707-718:
+		}
+	} else if ((CEntity_GetBodyType((CItem *)mob) & 0xFFFF) < 0x190) {
+		int r = GetRandomRange(1, 2);
+		switch (r) {
+		case 1:
+			animId = 5;
+			break;
+		case 2:
+			animId = 6;
+			break;
+		}
+		frameCount = 5;
+
+---
+// combat.c lines 738-755:
+				Combat_FireProjectile(mob, target);
+			} else {
+				int swingType = Combat_GetSwingAnimType(weapon);
+				switch (swingType) {
+				case 0:
+					animId = 0x0D;
+					frameCount = 7;
+					break;
+				case 1:
+					animId = 0x0C;
+					frameCount = 7;
+					break;
+				case 2:
+					animId = 0x0E;
+					frameCount = 7;
+					break;
+				}
+			}
+
+---
+// combat.c lines 755-772:
+			}
+		} else {
+			int swingType = Combat_GetSwingAnimType(weapon);
+			switch (swingType) {
+			case 0:
+				animId = 0x09;
+				frameCount = 7;
+				break;
+			case 1:
+				animId = 0x0B;
+				frameCount = 7;
+				break;
+			case 2:
+				animId = 0x0A;
+				frameCount = 7;
+				break;
+			}
+		}
+
+---
+// combat.c lines 1506-1530:
+	windUpDelay = totalDelay > minDelay ? totalDelay - minDelay : 0;
+	windUpThreshold = windUpDelay > 4 ? windUpDelay - 4 : 0;
+
+	switch (mob->swingState) {
+	case 0:
+		if ((int)mob->swingProgress >= windUpThreshold) {
+			mob->swingState = 1;
+			mob->swingProgress = (uint32_t)windUpThreshold;
+		}
+		break;
+	case 1:
+		if ((int)mob->swingProgress >= windUpDelay) {
+			mob->swingState = 2;
+			mob->swingProgress = (uint32_t)windUpDelay;
+		}
+		break;
+	default:
+		if ((int)mob->swingProgress > totalDelay) {
+			mob->swingState = 0;
+			mob->swingProgress = 0;
+			return 3;
+		}
+		break;
+	}
+	return (int)mob->swingState;
+
+=== combat.c (#define groups) ===
+L200: #define ARMOR_GROUP_COUNT   14
+L201: #define ARMOR_SLOTS_PER_GRP 4
+
+=== skill.h ===
+#ifndef SKILL_H_
+#define SKILL_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CEntityManager CEntityManager;
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CMobile CMobile;
+#define MAX_SKILLS 50
+
+__extension__ typedef struct CSkillDef CSkillDef;
+__extension__ typedef struct CSkillManager CSkillManager;
+
+/*
+ * One skill definition (0xE8 bytes). An array of these lives inside
+ * g_SkillManager at +0x198.
+ */
+struct CSkillDef {
+	char name[80];       // 0x00
+	char scriptName[80]; // 0x50 (Wombat handler)
+	int32_t strReq;      // 0xA0
+	int32_t dexReq;      // 0xA4
+	int32_t intReq;      // 0xA8
+	int32_t strWeight;   // 0xAC (0-100)
+	int32_t dexWeight;   // 0xB0 (0-100)
+	int32_t intWeight;   // 0xB4 (0-100)
+	double advA;         // 0xB8 (pow() base from Double3_Init)
+	double advB;         // 0xC0
+	double advC;         // 0xC8
+	int32_t statAdvRate; // 0xD0
+	int32_t skillStat;   // 0xD4
+	int32_t canUse;      // 0xD8 (1=active, 0=passive)
+	int32_t skillWeight; // 0xDC
+	int32_t type;        // 0xE0 (1=valid)
+	int32_t version;     // 0xE4
+};
+
+/*
+ * Singleton skill system at g_SkillManager (0x00648418): 50 skill
+ * definitions plus per-skill and global usage counters.
+ */
+// clang-format off
+struct CSkillManager {
+	int32_t perSkillSomeValue[MAX_SKILLS];    // 0x000
+	int32_t perSkillUsageCounter[MAX_SKILLS]; // 0x0C8
+	uint32_t allSkillSomeTotal;               // 0x190 (sum of perSkillSomeValue[])
+	uint32_t allSkillUsageCounter;            // 0x194 (sum of perSkillUsageCounter[])
+	CSkillDef skills[MAX_SKILLS];             // 0x198
+	int32_t numSkills;                        // 0x2EE8
+	int8_t skillDecayOrder[MAX_SKILLS];       // 0x2EEC (shuffled decay order)
+};
+// clang-format on
+
+/*
+ * Piecewise-quadratic curve (6 doubles, 48 bytes). Each segment is
+ * chance = (x - xOff)^2 * coeff + base; CMobile_OnStatChange_VT and
+ * TryStatGain pick a segment by threshold.
+ */
+__extension__ typedef struct QuadCurve QuadCurve;
+struct QuadCurve {
+	double xOff1;   // +0x00
+	double coeff1;  // +0x08
+	double thresh;  // +0x10
+	double midY;    // +0x18
+	double xOff2;   // +0x20
+	double coeff2;  // +0x28
+};
+
+extern CSkillManager g_SkillManager;
+extern uint32_t g_SkillDecayIterator;
+
+int CSkillManager_GetMaxSkills(CSkillManager *mgr); // 0x00473B80
+CSkillDef *CSkillManager_GetSkillEntry(CSkillManager *mgr, int id); // 0x00473BA0
+void SkillInfo_InitEmpty(CEntityManager *self); // 0x0049D9D0
+int CSkillEntry_GetCanUse(CSkillDef *entry); // 0x0049DEC0
+int SkillManager_GetSkillNumber(const char *name); // 0x004D42D4
+void Double3_Init(CSkillDef *def, double maxSkill, double lower, double middle, double higher); // 0x004D4330
+double Double3_Eval(CSkillDef *def, double x); // 0x004D447C
+void CSkillManager_Update(void); // 0x004D47B3
+void CSkillManager_LoadSkillDefs(CSkillManager *mgr); // 0x004D47BE
+int CSkillManager_LoadSkills(CSkillManager *mgr); // 0x004D47DC
+void CSkillManager_SendSkillUpdate(CMobile *mob, int8_t skillId); // 0x004D4FE8
+void CSkillManager_SendSkillList(CSkillManager *mgr, CItem *entity); // 0x004D5045
+int CMobile_CalcChance(CMobile *mob, int8_t skillId, int difficulty, int range); // 0x004D50A8
+int CMobile_SkillCheck(CMobile *mob, int8_t skillId, int difficulty, int range, int alwaysGain, int gainPercent, int divisor); // 0x004D52ED
+void CMobile_HandleWatchingSkill(CMobile *mob, int8_t skillId, int gainFactor); // 0x004D5916
+CSkillManager *CSkillManager_Constructor(CSkillManager *mgr); // 0x004D5BA0
+void CSkillManager_Destructor(CSkillManager *mgr); // 0x004D5C89
+void CSkillManager_SendSkillNames(CSkillManager *mgr, CItem *entity); // 0x004D5CAE
+int CSkillManager_HasSkill(CSkillManager *mgr, int id); // 0x004D5CFD
+int CSkillManager_CanUseDirect(CSkillManager *mgr, int id); // 0x004D5D44
+const char *CSkillManager_GetSkillName(CSkillManager *mgr, int8_t skillId); // 0x004D5D7F
+const char *CSkillManager_GetSkillHandler(CSkillManager *mgr, int8_t skillId); // 0x004D5DBA
+void CSkillManager_RegisterUsage(int8_t skillId); // 0x004D5DF5
+void CMobile_TestSkillInternal(CMobile *mob, int8_t skillId, int gainFactor, int isUsingSkill); // 0x004D567D
+int CMobile_DirectUse(CMobile *mob, int8_t skillId); // 0x004D5F09
+int CMobile_GetSkillValue(CMobile *this, int8_t skillId, int useBaseOnly); // 0x004D5FBB
+int CMobile_PostSkillGain(CMobile *mob, int gained); // 0x004D60E7
+int CMobile_StatDecayCheck(CMobile *this, int chance); // 0x004D62FD
+
+#endif /* SKILL_H_ */
+
+
+=== skill.c (switch statements) ===
+// skill.c lines 257-270:
+static int
+CSkillDef_GetStatWeight(CSkillDef *def, int statIndex)
+{
+	switch (statIndex) {
+	case 0:
+		return def->strWeight;
+	case 1:
+		return def->dexWeight;
+	case 2:
+		return def->intWeight;
+	default:
+		return 0;
+	}
+}
+
+---
+// skill.c lines 279-292:
+static int
+CSkillDef_GetStatReq(CSkillDef *def, int statIndex)
+{
+	switch (statIndex) {
+	case 0:
+		return def->strReq;
+	case 1:
+		return def->dexReq;
+	case 2:
+		return def->intReq;
+	default:
+		return 0;
+	}
+}
+
+=== rundir/skills.txt (skill names in order = their IDs 0..N) ===
+version 1
+StatCurve 1
+SkillCurve 250
+################################
+Skill:		Alchemy
+Strength:	0
+Dexterity:	20
+Intelligence:	80
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate     0
+SkillStat:	90
+CanUse:	  	FALSE
+SkillWeight: 1
+SkillScript:	alchemy
+Version: 15
+################################
+Skill:		Anatomy
+Strength:	0
+Dexterity:	0
+Intelligence:	100
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate     0
+SkillStat:  	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript:	anatomy
+Version: 13
+################################
+Skill:		Animal Lore
+Strength:	0
+Dexterity:	0
+Intelligence:	100
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate     0
+SkillStat:	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript:	animlore
+Version: 13
+################################
+Skill:	  	Item Identification
+Strength:	0
+Dexterity:	0
+Intelligence:	100
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate     0
+SkillStat:	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript:	appraise
+Version: 13
+################################
+Skill:		Arms Lore
+Strength:	33
+Dexterity:	33
+Intelligence:	34
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate     0
+SkillStat:	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript:	armslore
+Version: 13
+################################
+Skill:	  	Parrying
+Strength	50
+Dexterity	50
+Intelligence	0
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat	90
+CanUse		FALSE
+SkillWeight: 1
+SkillScript	battle_defense
+Version: 13
+################################
+Skill:		Begging
+Strength:	0
+Dexterity:	50
+Intelligence:   50
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	begging
+Version: 13
+################################
+Skill:		Blacksmithy
+Strength:	75
+Dexterity:	20
+Intelligence:	5
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat:	90
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	blacksmithing
+Version: 13
+################################
+Skill:		Bowcraft/Fletching
+Strength:	15
+Dexterity:	70
+Intelligence:	15
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate	  8000 2000 100
+StatAdvRate 	0
+SkillStat:	80
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	bowyer_and_fletcher
+Version: 13
+################################
+Skill:	  	Peacemaking
+Strength:	0
+Dexterity:	50
+Intelligence:	50
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	calm
+Version: 13
+################################
+Skill:		Camping
+Strength:	33
+Dexterity:	33
+Intelligence:	34
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	50
+CanUse:	  	FALSE
+SkillWeight: 1
+SkillScript	campingsk
+Version: 15
+################################
+Skill:		Carpentry
+Strength:	50
+Dexterity:	30
+Intelligence:	20
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	75
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	carpentry
+Version: 13
+################################
+Skill:		Cartography
+Strength:	0
+Dexterity:	20
+Intelligence:	80
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	85
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	mapmaking
+Version: 13
+################################
+Skill:		Cooking
+Strength:	0
+Dexterity:	40
+Intelligence:	60
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	50
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	cooking
+Version: 13
+################################
+Skill:		Detecting Hidden
+Strength:	0
+Dexterity:	20
+Intelligence:	80
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	detcthid
+Version: 13
+################################
+Skill:		Enticement
+Strength:	0
+Dexterity:	50
+Intelligence:	50
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	95
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	entice
+Version: 13
+################################
+Skill:		Evaluating Intelligence
+Strength:	0
+Dexterity:	0
+Intelligence:	100
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat: 	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	evaluate
+Version: 13
+################################
+Skill:	  	Healing
+Strength	0
+Dexterity	30
+Intelligence	70
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat	80
+CanUse		FALSE
+SkillWeight: 1
+SkillScript	first_aid
+Version: 13
+################################
+Skill:		Fishing
+Strength:	10
+Dexterity:	90
+Intelligence:	0
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	100
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	fishing
+Version: 13
+################################
+Skill:	  	Forensic Evaluation
+Strength:	0
+Dexterity:	0
+Intelligence:	100
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	forensic
+Version: 13
+################################
+Skill:	  	Herding
+Strength:	25
+Dexterity:	45
+Intelligence:	30
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	75
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	herding
+Version: 13
+################################
+Skill:		Hiding
+Strength	0
+Dexterity	80
+Intelligence	20
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat	100
+CanUse		TRUE
+SkillWeight: 1
+SkillScript	hidesk
+Version: 13
+################################
+Skill:	  	Provocation
+Strength:	0
+Dexterity:	90
+Intelligence:	10
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	95
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	incite
+Version: 13
+################################
+Skill:    	Inscription
+Strength: 	0
+Dexterity: 	0
+Intelligence: 	100
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat: 	90
+CanUse:   	TRUE
+SkillWeight: 1
+SkillScript	inscribe
+Version: 13
+################################
+Skill:		Lockpicking
+Strength:	0
+Dexterity:	80
+Intelligence:	20
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	75
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript 	lockpicking
+Version: 13
+#################################
+Skill:		Magery
+Strength:	0
+Dexterity:	0
+Intelligence:	100
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat:	85
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript 	magic
+Version: 14
+################################
+Skill:	  	Resisting Spells
+Strength	0
+Dexterity	0
+Intelligence	100
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat	100
+CanUse		FALSE
+SkillWeight: 1
+SkillScript 	magic_defense
+Version: 13
+################################
+Skill:	  	Tactics
+Strength:	50
+Dexterity: 	50
+Intelligence:	0
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat:	90
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript 	melee_fighting
+Version: 13
+################################
+Skill:	  	Snooping
+Strength:	0
+Dexterity:	100
+Intelligence:	0
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	75
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript 	peek
+Version: 13
+################################
+Skill:	  	Musicianship
+Strength:	0
+Dexterity:	80
+Intelligence:	20
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	100
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	play_instrument
+Version: 13
+################################
+Skill:		Poisoning
+Strength:	0
+Dexterity:	20
+Intelligence:	80
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	80
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	poisonsk
+Version: 13
+################################
+Skill:	  	Archery
+Strength:	0
+Dexterity:	95
+Intelligence:	5
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat:	90
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	ranged_weapon
+Version: 13
+################################
+Skill:		Spirit Speak
+Strength:	0
+Dexterity:	0
+Intelligence:	100
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate	  	2000 500 25
+StatAdvRate 	0
+SkillStat:	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	seance
+Version: 13
+################################
+Skill:		Stealing
+Strength	0
+Dexterity	100
+Intelligence	0
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate	0
+SkillStat	90
+CanUse		TRUE
+SkillWeight: 1
+SkillScript	stealing
+Version: 14
+################################
+Skill:		Tailoring
+Strength:	5
+Dexterity:	75
+Intelligence:	20
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	75
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	tailoring
+Version: 13
+################################
+Skill:	  	Animal Taming
+Strength:	30
+Dexterity:	10
+Intelligence:	60
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat:	80
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	tame
+Version: 13
+################################
+Skill:		Taste Identification
+Strength:	20
+Dexterity:	0
+Intelligence:	80
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	100
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	taste
+Version: 13
+################################
+Skill:		Tinkering
+Strength:	20
+Dexterity:	20
+Intelligence:	60
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	90
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	tinkering
+Version: 13
+################################
+Skill:	  	Tracking
+Strength:	0
+Dexterity:	50
+Intelligence:	50
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		2000 500 25
+StatAdvRate 	0
+SkillStat:	75
+CanUse:		TRUE
+SkillWeight: 1
+SkillScript	tracking
+Version: 13
+################################
+Skill:		Veterinary
+Strength:	20
+Dexterity:	20
+Intelligence:	60
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat:	80
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript	veterinarian
+Version: 13
+################################
+Skill:	  	Swordsmanship
+Strength:	50
+Dexterity:	50
+Intelligence:	0
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat:	90
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript 	melee_fighting
+Version: 13
+################################
+Skill:	  	Mace Fighting
+Strength:	80
+Dexterity: 	20
+Intelligence:	0
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat:	90
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript 	melee_fighting
+Version: 13
+################################
+Skill:	  	Fencing
+Strength:	20
+Dexterity:	80
+Intelligence:	0
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate		8000 2000 100
+StatAdvRate 	0
+SkillStat:	90
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript 	melee_fighting
+Version: 13
+################################
+Skill:	  	Wrestling
+Strength:	50
+Dexterity:	50
+Intelligence:	0
+StrReq		0
+DexReq		0
+IntReq		0
+AdvRate	  8000 2000 100
+StatAdvRate 	0
+SkillStat:	90
+CanUse:		FALSE
+SkillWeight: 1
+SkillScript 	melee_fighting
+Version: 13
+################################
+Skill:     	Lumberjacking
+Strength:  	90
+Dexterity: 	10
+Intelligence: 	0
+StrReq     	0
+DexReq     	0
+IntReq     	0
+AdvRate    	2000 500 25
+StatAdvRate 	0
+SkillStat: 	80
+CanUse:    	FALSE
+SkillWeight: 1
+SkillScript 	bladed
+Version:   2
+################################
+Skill:     	Mining
+Strength:  	70
+Dexterity: 	30
+Intelligence: 	0
+StrReq     	0
+DexReq     	0
+IntReq     	0
+AdvRate    	2000 500 25
+StatAdvRate 	0
+SkillStat: 	80
+CanUse:    	FALSE
+SkillWeight: 1
+SkillScript 	bladed
+Version:   2
+################################
+Skill:     	Meditation
+Strength:  	0
+Dexterity: 	0
+Intelligence: 	100
+StrReq     	0
+DexReq     	0
+IntReq     	0
+AdvRate    	2000 500 25
+StatAdvRate 	0
+SkillStat: 	100
+CanUse:    	TRUE
+SkillWeight: 1
+SkillScript 	meditation
+Version:   13
+################################
+Skill:     	Stealth
+Strength:  	0
+Dexterity: 	80
+Intelligence: 	20
+StrReq     	0
+DexReq     	0
+IntReq     	0
+AdvRate    	2000 500 25
+StatAdvRate 	0
+SkillStat: 	100
+CanUse:    	TRUE
+SkillWeight: 1
+SkillScript 	stealth
+Version:   13
+################################
+Skill:     	Remove Trap
+Strength:  	0
+Dexterity: 	80
+Intelligence: 	20
+StrReq     	0
+DexReq     	0
+IntReq     	0
+AdvRate    	2000 500 25
+StatAdvRate 	0
+SkillStat: 	100
+CanUse:    	TRUE
+SkillWeight: 1
+SkillScript 	removetrap
+Version:   13
+
+

@@ -1,0 +1,1756 @@
+You are analyzing decompiled C source code from the Ultima Online demo server (June 1998, binary "ouo"). This is reverse-engineered code — integer constants that were originally enums lost their names during decompilation.
+
+Your task: identify ALL integer constants that clearly belong to a named enum — i.e. discrete values forming a logical named set. Prioritise switch-statement cases, then #define sequences, then magic integers in comparisons.
+
+**ALREADY DEFINED — skip these entirely:**
+- EntityTypeTag (ETYPE_ITEM=1, ETYPE_CONTAINER=2, ETYPE_WEAPON=3, ETYPE_MOBILE=4, ETYPE_NPC=5, ETYPE_PLAYER=6, ETYPE_SHOPKEEPER=7, ETYPE_GUARD=12, ETYPE_MULTI=8, ETYPE_EGG=9, ETYPE_SIGNPOST=10, ETYPE_BBOARD=11)
+- EventType (in entity.h)
+- AccountFlag bitmask (in account.h)
+- ItemFlag bitmask (in item.h)
+- FeatureFlag bitmask (in feature.h)
+- MobileFlag bitmask (in mobile.h)
+- PlayerFlag bitmask (in player.h)
+- TileFlag, LandTileFlag, TerrainTileFlag bitmasks (in terrain.h)
+- CipherType, GameCipher, Protocol (in version.h)
+- PacketType_* — inbound opcodes (in packet_handler.h)
+- TIMER_EVENT_* #defines (in timer.h) — these SHOULD become an enum, note that
+- VT_* #defines in vtable.h — vtable byte offsets, keep as #define
+
+**DO NOT include:**
+- Bitmask / flag values (those are bit-OR'd together, not mutually exclusive)
+- Sizes, counts, buffer lengths, array dimensions
+- Version numbers, magic file signatures
+- Crypto constants
+
+**OUTPUT FORMAT — output ONLY markdown, nothing else:**
+
+For each enum candidate:
+
+## CandidateName
+**Source:** file.c:line-range
+**Usage:** one-line description of what this discriminates
+**Confidence:** high | medium | low
+
+| Member | Value | Notes |
+|--------|-------|-------|
+| MEMBER_A | 0 | brief context |
+| MEMBER_B | 1 | brief context |
+
+---
+
+If a section has no new candidates: write *No new enum candidates.*
+
+**THIS GROUP FOCUS:** Integer constants in wombat_exec.c: trigger dispatch IDs, script-API integer arguments (e.g. layer IDs passed to Script_Equip, stat IDs passed to Script_GetStat, direction constants, notoriety constants used in Script_GetNotoriety), any switch-on-integer in the script execution engine.
+
+=== wombat_exec.c (switch statements) ===
+// wombat_exec.c lines 178-512:
+static void
+classifyCreature(uint16_t bodyType, int *outType, int *outClass, int *outDiff)
+{
+	switch (bodyType) {
+	case 1:
+		*outClass = 0x20df;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 2:
+		*outClass = 0x20d8;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 3:
+		*outClass = 0x20ec;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 4:
+		*outClass = 0x20d9;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 5:
+		*outClass = 0x211d;
+		*outDiff = 3;
+		*outType = 1;
+		break;
+	case 6:
+		*outClass = 0x211a;
+		*outDiff = 3;
+		*outType = 1;
+		break;
+	case 7:
+	case 17:
+	case 41:
+		*outClass = 0x20e0;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 8:
+		*outClass = 0x20d2;
+		*outDiff = 3;
+		*outType = 2;
+		break;
+	case 9:
+	case 10:
+		*outClass = 0x20d3;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 12:
+	case 59:
+		*outClass = 0x20d6;
+		*outDiff = 0;
+		*outType = 2;
+		break;
+	case 13:
+		*outClass = 0x20ed;
+		*outDiff = 3;
+		*outType = 2;
+		break;
+	case 14:
+		*outClass = 0x20d7;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 15:
+		*outClass = 0x20f3;
+		*outDiff = 3;
+		*outType = 2;
+		break;
+	case 16:
+		*outClass = 0x210b;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 18:
+		*outClass = 0x20d8;
+		*outDiff = 1;
+		*outType = 2;
+		break;
+	case 21:
+		*outClass = 0x20fc;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 22:
+		*outClass = 0x20f4;
+		*outDiff = 3;
+		*outType = 2;
+		break;
+	case 24:
+		*outClass = 0x20f8;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 26:
+		*outClass = 0x2109;
+		*outDiff = 3;
+		*outType = 2;
+		break;
+	case 28:
+		*outClass = 0x20fd;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 29:
+		*outClass = 0x20f5;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 30:
+		*outClass = 0x20dc;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 31:
+		*outClass = 0x210a;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 33:
+	case 34:
+	case 35:
+	case 36:
+	case 37:
+	case 38:
+		*outClass = 0x20de;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 39:
+		*outClass = 0x20f9;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 42:
+	case 44:
+	case 45:
+		*outClass = 0x20e3;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 47:
+		*outClass = 0x20fa;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 48:
+		*outClass = 0x20e4;
+		*outDiff = 1;
+		*outType = 1;
+		break;
+	case 49:
+		*outClass = 0x20e5;
+		*outDiff = 1;
+		*outType = 2;
+		break;
+	case 50:
+	case 56:
+	case 57:
+		*outClass = 0x20e7;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 51:
+		*outClass = 0x20e8;
+		*outDiff = 3;
+		*outType = 2;
+		break;
+	case 52:
+		*outClass = 0x20fe;
+		*outDiff = 3;
+		*outType = 1;
+		break;
+	case 53:
+	case 54:
+	case 55:
+		*outClass = 0x20e9;
+		*outDiff = 2;
+		*outType = 2;
+		break;
+	case 58:
+		*outClass = 0x2100;
+		*outDiff = 3;
+		*outType = 2;
+		break;
+	case 60:
+	case 61:
+		*outClass = 0x20d6;
+		*outDiff = 1;
+		*outType = 2;
+		break;
+	case 151:
+		*outClass = 0x20f1;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 200:
+		*outClass = 0x2120;
+		*outDiff = 1;
+		*outType = 1;
+		break;
+	case 201:
+		*outClass = 0x211b;
+		*outDiff = 3;
+		*outType = 1;
+		break;
+	case 202:
+		*outClass = 0x20da;
+		*outDiff = 1;
+		*outType = 1;
+		break;
+	case 203:
+	case 290:
+		*outClass = 0x2101;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 204:
+	case 228:
+		*outClass = 0x2121;
+		*outDiff = 1;
+		*outType = 1;
+		break;
+	case 205:
+		*outClass = 0x20e2;
+		*outDiff = 3;
+		*outType = 1;
+		break;
+	case 207:
+		*outClass = 0x20eb;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 208:
+		*outClass = 0x20d1;
+		*outDiff = 3;
+		*outType = 1;
+		break;
+	case 209:
+		*outClass = 0x2108;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 211:
+		*outClass = 0x20cf;
+		*outDiff = 1;
+		*outType = 1;
+		break;
+	case 212:
+		*outClass = 0x211e;
+		*outDiff = 1;
+		*outType = 1;
+		break;
+	case 213:
+		*outClass = 0x20e1;
+		*outDiff = 1;
+		*outType = 1;
+		break;
+	case 214:
+		*outClass = 0x2102;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 215:
+	case 238:
+		*outClass = 0x20d0;
+		*outDiff = 3;
+		*outType = 1;
+		break;
+	case 216:
+	case 231:
+	case 232:
+	case 233:
+		*outClass = 0x2103;
+		*outDiff = 1;
+		*outType = 1;
+		break;
+	case 217:
+	case 262:
+		*outClass = 0x211c;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 220:
+		*outClass = 0x20f6;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 221:
+		*outClass = 0x20ff;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 223:
+		*outClass = 0x20e6;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 225:
+		*outClass = 0x2122;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 226:
+		*outClass = 0x211f;
+		*outDiff = 1;
+		*outType = 1;
+		break;
+	case 234:
+	case 237:
+		*outClass = 0x20d4;
+		*outDiff = 2;
+		*outType = 1;
+		break;
+	case 400:
+		*outClass = 0x2106;
+		*outDiff = 2;
+		*outType = 3;
+		break;
+	case 401:
+		*outClass = 0x2107;
+		*outDiff = 2;
+		*outType = 3;
+		break;
+	default:
+		*outClass = 0;
+		*outDiff = 4;
+		*outType = 0;
+		break;
+	}
+}
+
+---
+// wombat_exec.c lines 596-620:
+	CList_Constructor(&resultList);
+
+	// Determine creature type class from OBJPICKER category typeId.
+	switch ((uint32_t)categoryTypeId) {
+	case 0x2122:
+		typeClass = 1;
+		typeName = "animal";
+		typePlural = "animals";
+		break;
+	case 0x20D8:
+		typeClass = 2;
+		typeName = "monster";
+		typePlural = "monsters";
+		break;
+	case 0x2106:
+		typeClass = 3;
+		typeName = "person";
+		typePlural = "people";
+		break;
+	default:
+		closeTracking(player, list);
+		CList_Destructor(&resultList);
+		return;
+	}
+
+
+---
+// wombat_exec.c lines 703-735:
+		dir = CalcDirection(&player->resourceEntity.entity.location, &entity->resourceEntity.entity.location);
+
+		// Append direction string to the name CString.
+		switch (dir) {
+		case 0:
+			CString_AppendCStr(nameStr, " to the North.");
+			break;
+		case 1:
+			CString_AppendCStr(nameStr, " to the Northeast.");
+			break;
+		case 2:
+			CString_AppendCStr(nameStr, " to the East.");
+			break;
+		case 3:
+			CString_AppendCStr(nameStr, " to the Southeast.");
+			break;
+		case 4:
+			CString_AppendCStr(nameStr, " to the South.");
+			break;
+		case 5:
+			CString_AppendCStr(nameStr, " to the Southwest.");
+			break;
+		case 6:
+			CString_AppendCStr(nameStr, " to the West.");
+			break;
+		case 7:
+			CString_AppendCStr(nameStr, " to the Northwest.");
+			break;
+		default:
+			CString_AppendCStr(nameStr, " in some direction.");
+			break;
+		}
+next_entity:
+
+---
+// wombat_exec.c lines 778-810:
+{
+	*outFlag = 0;
+
+	switch (node->type) {
+	case 0: /* handler result - calls GetVarType (thiscall on BuiltinHandlerEntry*) */
+		return GetVarType((const BuiltinHandlerEntry *)(uintptr_t)node->value);
+	case 1: { /* function ref - binary reads return type from script function table.
+		   * node->value is a function index; script+8 is the function list.
+		   * Binary: script->funcList.array + node->value*16, calls GetFuncRetType. */
+		CFunction *func = (CFunction *)((char *)script->funcList.array + (int)node->value * (int)sizeof(CFunction));
+		return GetFuncRetType(func);
+	}
+	case 2:   /* trigger var ref - reads typeId, flag stays 0 */
+	case 4: { /* local var ref - reads typeId, flag stays 0 */
+		CNamedScopeEntry *var = (CNamedScopeEntry *)(uintptr_t)node->value;
+		return var->typeId;
+	}
+	case 3:   /* local var lvalue ref - sets flag=1, reads typeId */
+	case 5: { /* trigger var lvalue ref - sets flag=1, reads typeId */
+		CNamedScopeEntry *var = (CNamedScopeEntry *)(uintptr_t)node->value;
+		*outFlag = 1;
+		return var->typeId;
+	}
+	case 6: /* integer literal */
+		return WTYPE_INT;
+	case 7: /* string literal */
+		return WTYPE_STRING;
+	case 8: /* ustring literal */
+		return WTYPE_USTRING;
+	default:
+		return WTYPE_UNKNOWN;
+	}
+}
+
+---
+// wombat_exec.c lines 826-869:
+	int total = 0;
+
+	while (chain != NULL) {
+		switch ((unsigned)chain->type) {
+		case 0: { /* handler result - GetVarType → typeId → size table */
+			int typeId = GetVarType((const BuiltinHandlerEntry *)(uintptr_t)chain->value);
+			size = g_WombatTypeSizes[typeId];
+			break;
+		}
+		case 1: { /* func call ref - GetFuncRetType → typeId → size table */
+			CFunction *func = (CFunction *)((char *)script->funcList.array + (int)chain->value * (int)sizeof(CFunction));
+			int typeId = GetFuncRetType(func);
+			size = g_WombatTypeSizes[typeId];
+			break;
+		}
+		case 2: /* trig var rvalue - reads typeId → size table */
+		case 4: { /* local var rvalue - reads typeId → size table */
+			CNamedScopeEntry *var = (CNamedScopeEntry *)(uintptr_t)chain->value;
+			int typeId = var->typeId;
+			size = g_WombatTypeSizes[typeId];
+			break;
+		}
+		case 3: /* local lvalue */
+		case 5: { /* trig lvalue */
+			size = 4;
+			break;
+		}
+		case 6: /* int literal */
+			size = sizeof(void *);
+			break;
+		case 7: /* string literal */
+		case 8: /* ustr/member */
+			size = sizeof(void *);
+			break;
+		case 10: /* semi */
+			size = sizeof(void *);
+			break;
+		case 9: /* goto label - no runtime data */
+			size = 0;
+			break;
+		default: /* >10: size retains previous value (binary behavior) */
+			break;
+		}
+		// Align to 4 bytes: (size + 3) & 0xFC
+
+---
+// wombat_exec.c lines 926-1053:
+	if (nodeType > 10)
+		goto advance;
+
+	switch (nodeType) {
+	case 0: { // handler reference
+		BuiltinHandlerEntry *handlerEntry;
+		handlerEntry = (BuiltinHandlerEntry *)(uintptr_t)((ResultNode *)thread->stream)->value;
+		if (wasHandler) {
+			// Returning from arg evaluation
+			if (thread->finished != 0)
+				return 1;
+			// Pop calcSize from rstack
+			savedUsedBytes = (int)CNodeList_Pop(&thread->rstack);
+			// Push (usedBytes - calcSize) to hstack as frame base
+			CNodeList_Push(&thread->hstack, (uint32_t)(thread->scope.usedBytes - savedUsedBytes));
+			thread->defaultReturn = 1;
+			DispatchHandler(thread, handlerEntry);
+			// Discard frame base from hstack
+			CNodeList_Pop(&thread->hstack);
+			if (thread->defaultReturn == 0)
+				return 1;
+			goto advance;
+		}
+		// First time: calculate argument chain size
+		calcSize = CalcResultChainSize(*(CScript **)thread->scriptRef, (ResultNode *)(uintptr_t)((ResultNode *)thread->stream)->extra);
+		if (calcSize != 0) {
+			// Has arguments: save stream, follow arg chain
+			CScope_Append(&thread->scope, thread, sizeof(void *));
+			CNodeList_Push(&thread->rstack, (uint32_t)calcSize);
+			thread->stream = (char *)((ResultNode *)thread->stream)->extra;
+			return 1;
+		}
+		// No arguments: execute handler directly
+		thread->defaultReturn = 1;
+		DispatchHandler(thread, handlerEntry);
+		if (thread->defaultReturn == 0)
+			return 1;
+		goto advance;
+	}
+
+	case 1: // script function call
+		if (wasHandler) {
+			// Returning from arg evaluation: check expected size
+			calcSize = (int)thread->rstack.arr[thread->rstack.count - 1];
+			savedUsedBytes = (int)thread->rstack.arr[thread->rstack.count - 2];
+			if (thread->scope.usedBytes - savedUsedBytes == calcSize) {
+				// Size matches: set up function call
+				HandleFuncReturn(thread, savedUsedBytes, calcSize);
+				return 1;
+			}
+			// Mismatch: adjust and continue
+			HandleReturnMismatch(thread);
+			goto advance;
+		}
+		// First time: calculate arg chain size and push context
+		calcSize = CalcResultChainSize(*(CScript **)thread->scriptRef, (ResultNode *)(uintptr_t)((ResultNode *)thread->stream)->extra);
+		// Push scope.usedBytes to rstack (frame pointer)
+		CNodeList_Push(&thread->rstack, (uint32_t)thread->scope.usedBytes);
+		// Push calcSize to rstack
+		CNodeList_Push(&thread->rstack, (uint32_t)calcSize);
+		// Save stream pointer to scope (return address)
+		CScope_Append(&thread->scope, thread, sizeof(void *));
+		// Follow arg chain
+		thread->stream = (char *)((ResultNode *)thread->stream)->extra;
+		return 1;
+
+	case 2: { // trigger var rvalue
+		int typeSize;
+		varDef = (CNamedScopeEntry *)(uintptr_t)((ResultNode *)thread->stream)->value;
+		addr = (intptr_t)CNodeList_Peek(&thread->hstack) + varDef->offset;
+		typeSize = g_WombatTypeSizes[varDef->typeId];
+#ifdef DEBUG_TELEPORT
+		if (varDef->typeId == 4 /* WTYPE_OBJ */) {
+			uint32_t v = *(uint32_t *)(thread->scope.data + addr);
+			fprintf(stderr, "VARREAD[2]: name=%s offset=%d hstack=%td addr=%td val=0x%X used=%d\n", varDef->name ? varDef->name : "?", varDef->offset,
+			        (ptrdiff_t)CNodeList_Peek(&thread->hstack), addr, v, thread->scope.usedBytes);
+		}
+#endif
+		CScope_PushValue(&thread->scope, thread->scope.data + addr, typeSize);
+		goto advance;
+	}
+
+	case 3: { // local var lvalue
+		int typeSize;
+		varDef = (CNamedScopeEntry *)(uintptr_t)((ResultNode *)thread->stream)->value;
+		addr = (intptr_t)CNodeList_Peek(&thread->hstack) + varDef->offset;
+		typeSize = g_WombatTypeSizes[varDef->typeId];
+#ifdef DEBUG_TELEPORT
+		if (varDef->typeId == 4 /* WTYPE_OBJ */) {
+			uint32_t v = *(uint32_t *)(thread->scope.data + addr);
+			fprintf(stderr, "VARREAD[3]: name=%s offset=%d hstack=%td addr=%td val=0x%X used=%d\n", varDef->name ? varDef->name : "?", varDef->offset,
+			        (ptrdiff_t)CNodeList_Peek(&thread->hstack), addr, v, thread->scope.usedBytes);
+		}
+#endif
+		CScope_PushValue(&thread->scope, thread->scope.data + addr, typeSize);
+		goto advance;
+	}
+
+	case 4: // local var rvalue
+	case 5: { // trigger var lvalue (rvalue access)
+		int typeSize;
+		char *base;
+		varDef = (CNamedScopeEntry *)(uintptr_t)((ResultNode *)thread->stream)->value;
+		typeSize = g_WombatTypeSizes[varDef->typeId];
+		base = (char *)((ScriptAttachNode *)thread->scriptRef)->memberScope;
+#ifdef DEBUG_TELEPORT
+		if (varDef->typeId == 4 /* WTYPE_OBJ */) {
+			uint32_t v = *(uint32_t *)(base + varDef->offset);
+			fprintf(stderr, "VARREAD[%d]: name=%s offset=%d base=%p val=0x%X used=%d\n", nodeType, varDef->name ? varDef->name : "?", varDef->offset, (void *)base, v,
+			        thread->scope.usedBytes);
+		}
+#endif
+		CScope_PushValue(&thread->scope, base + varDef->offset, typeSize);
+		goto advance;
+	}
+
+	case 6: // int literal
+	case 7: // string literal
+	case 8: // ustring/member ref
+	case 10: // semi result
+		CScope_PushValue(&thread->scope, &((ResultNode *)thread->stream)->value, sizeof(void *));
+		goto advance;
+
+	case 9: // goto label - no runtime data
+	default:
+		break;
+	}
+
+
+---
+// wombat_exec.c lines 1098-1115:
+
+		for (; i < funcScope->namedScope.count; i++) {
+			int typeId = entries[i].typeId;
+			switch (typeId) {
+			case 1:
+				CScope_PushDefaultString(&thread->scope);
+				break;
+			case 2:
+				CScope_PushDefaultUString(&thread->scope);
+				break;
+			case 5:
+				CScope_PushDefaultList(&thread->scope);
+				break;
+			default:
+				CScope_Resize(&thread->scope, g_WombatTypeSizes[typeId]);
+				break;
+			}
+		}
+
+---
+// wombat_exec.c lines 1232-1247:
+	if ((unsigned int)varType > 3)
+		return;
+
+	switch (varType) {
+	case 0:
+	case 1:
+		// Types 2-3: base = scope.data + hstack frame base
+		base = thread->scope.data + (int)thread->hstack.arr[thread->hstack.count - 2];
+		break;
+	case 2:
+	case 3:
+		// Types 4-5: base = scriptRef->data (at offset +8)
+		base = (char *)((ScriptAttachNode *)thread->scriptRef)->memberScope;
+		break;
+	}
+
+
+---
+// wombat_exec.c lines 1321-1392:
+			continue;
+		}
+
+		switch (paramTypeLookup[ch]) {
+		case 1: // 'i' - int value
+			CScope_StoreValue(&thread->scope, &tmp, sizeof(void *));
+			slot[paramCount].value = tmp;
+			break;
+		case 4: // 'o' - object value
+			CScope_StoreValue(&thread->scope, &tmp, sizeof(void *));
+			slot[paramCount].value = tmp;
+			break;
+		case 6: // 's' - string value (pointer)
+			CScope_StoreValue(&thread->scope, &tmp, sizeof(void *));
+			slot[paramCount].value = tmp;
+			break;
+		case 5: // 'q' - unicode string value (pointer)
+			CScope_StoreValue(&thread->scope, &tmp, sizeof(void *));
+			slot[paramCount].value = tmp;
+			break;
+		case 3: // 'l' - list value (pointer)
+			CScope_StoreValue(&thread->scope, &tmp, sizeof(void *));
+			slot[paramCount].value = tmp;
+			break;
+		case 2: // 'j' - secondary int
+			CScope_StoreValue(&thread->scope, &tmp, sizeof(void *));
+			slot[paramCount].value = tmp;
+			break;
+		case 0: // 'c' - location (6 bytes)
+			CScope_StoreValue(&thread->scope, &slot[paramCount], 6);
+			break;
+		case 7: { // 'u' - complex/unresolved type
+			// Walk the trigger's compiled param list to find the Nth entry
+			scopeEntry = (ResultNode *)(uintptr_t)((ResultNode *)thread->stream)->extra;
+			loopIdx = paramCount;
+			while (loopIdx > 1) {
+				scopeEntry = scopeEntry->next;
+				loopIdx--;
+			}
+
+			// Resolve the actual type
+			subType = ResolveResultType(*(CScript **)thread->scriptRef, scopeEntry, &outFlag);
+			slot[paramCount].typeId = subType;
+
+			switch (subType) {
+			case 0: // int
+			case 4: // obj
+				slot[paramCount].addr = 0;
+				CScope_StoreValue(&thread->scope, &slot[paramCount].addr, sizeof(void *));
+				break;
+			case 1: // string
+			case 2: // ustring
+			case 5: // list
+				CScope_StoreValue(&thread->scope, &slot[paramCount].addr, sizeof(void *));
+				break;
+			case 3: // location (6 bytes)
+				CScope_StoreValue(&thread->scope, &slot[paramCount].value, 6);
+				slot[paramCount].addr = (uintptr_t)&slot[paramCount].value;
+				break;
+			default:
+				ExecAbortCurrent();
+				break;
+			}
+			break;
+		}
+		case 8: // '|' - separator, skip without decrementing paramCount
+			sigPtr--;
+			continue;
+		default: // case 9 - unknown char
+			break;
+		}
+
+
+---
+// wombat_exec.c lines 1413-2018:
+
+	// Section 4: 170-case dispatch switch on handler->opcode
+	opcode = handler->opcode;
+	switch (opcode) {
+	case 0:
+		((uintptr_t (*)(void))handler->handler)();
+		break;
+	case 1:
+		retObj = ((uintptr_t (*)(void))handler->handler)();
+		break;
+	case 2:
+		((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 3:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 4:
+		((uintptr_t (*)(uintptr_t))handler->handler)((uintptr_t)&slot[1].value);
+		break;
+	case 5:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value);
+		break;
+	case 6:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value);
+		break;
+	case 7:
+		((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 8:
+		((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 9:
+	case 11:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 10:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 12:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 13:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 14:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value);
+		break;
+	case 15:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, (uintptr_t)&slot[2].value);
+		break;
+	case 16:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 17:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value, slot[7].value);
+		break;
+	case 18:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value);
+		break;
+	case 19:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 20:
+		retObj = ((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 21:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 23:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 24: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpStr, slot[1].value, slot[2].value);
+		CString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 25: {
+		uint8_t tmpUStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpUStr, slot[1].value, slot[2].value);
+		CUString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CUString_Destructor((CUString *)tmpUStr);
+	} break;
+	case 26: {
+		uint8_t tmpLoc[8];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpLoc, slot[1].value, slot[2].value);
+		CLocation_SetLoc((CLocation *)&retObj, (CLocation *)(uintptr_t)ret);
+	} break;
+	case 27:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 28: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpStr, slot[1].value, slot[2].value);
+		CString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 29: {
+		uint8_t tmpLoc[8];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpLoc, slot[1].value, slot[2].value);
+		CLocation_SetLoc((CLocation *)&retObj, (CLocation *)(uintptr_t)ret);
+	} break;
+	case 30:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 31:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].typeId, slot[2].addr);
+		break;
+	case 32:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].typeId, slot[2].addr, slot[3].value);
+		break;
+	case 33:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 34:
+		retObj = ((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 35:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].typeId, slot[2].addr);
+		break;
+	case 36:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 37:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 38:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 39:
+#ifdef DEBUG_TELEPORT
+		fprintf(stderr, "CASE39: handler=%s sig=%s slot1=0x%X slot2=0x%X,%X,%X\n", handler->name, handler->typeSig, slot[1].value, slot[2].value, slot[2].field4,
+		        slot[2].addr);
+#endif
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value);
+		break;
+	case 40:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value, slot[3].value);
+		break;
+	case 41:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value, slot[3].value);
+		break;
+	case 42:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 43:
+		retObj = ((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 44:
+		retObj = ((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 45:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 46:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 47:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 48:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 49:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 50:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 51:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 52:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 53:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value);
+		break;
+	case 54:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, (uintptr_t)&slot[2].value, (uintptr_t)&slot[3].value, (uintptr_t)&slot[4].value, (uintptr_t)&slot[5].value);
+		break;
+	case 55:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value);
+		break;
+	case 56:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value, slot[7].value, slot[8].value);
+		break;
+	case 57:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 58:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value);
+		break;
+	case 59:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 60:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        (uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value);
+		break;
+	case 61:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 62:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        (uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value);
+		break;
+	case 63:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        (uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value);
+		break;
+	case 64:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 65:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        (uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value, (uintptr_t)&slot[5].value, slot[6].value, slot[7].value, slot[8].value);
+		break;
+	case 66:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 67:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 68:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 69:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value);
+		break;
+	case 70:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, (uintptr_t)&slot[2].value);
+		break;
+	case 71: {
+		uint8_t tmpLoc[8];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpLoc, (uintptr_t)&slot[1].value, (uintptr_t)&slot[2].value);
+		CLocation_SetLoc((CLocation *)&retObj, (CLocation *)(uintptr_t)ret);
+	} break;
+	case 72:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 73:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 74:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 75:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 76:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 77:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 78:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 79: {
+		        // Binary: handler writes location into tmpLoc and returns
+		        // tmpLoc pointer in EAX. CLocation_SetLoc copies from that pointer.
+		uint8_t tmpLoc[8];
+		((void (*)(void *, uintptr_t))handler->handler)(tmpLoc, slot[1].value);
+		CLocation_SetLoc((CLocation *)&retObj, (CLocation *)tmpLoc);
+	} break;
+	case 80: {
+		uint8_t tmpLoc[8];
+		((void (*)(void *, uintptr_t))handler->handler)(tmpLoc, slot[1].value);
+		CLocation_SetLoc((CLocation *)&retObj, (CLocation *)tmpLoc);
+	} break;
+	case 81:
+		((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 82:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 83:
+		retObj = ((uintptr_t (*)(void))handler->handler)();
+		break;
+	case 84:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 85:
+		retObj = ((uintptr_t (*)(uintptr_t))handler->handler)((uintptr_t)&slot[1].value);
+		break;
+	case 86:
+		((uintptr_t (*)(uintptr_t))handler->handler)((uintptr_t)&slot[1].value);
+		break;
+	case 87:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value);
+		break;
+	case 88:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value, slot[3].value);
+		break;
+	case 89:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 90:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 91:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 92:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 93: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpStr, (uintptr_t)&slot[1].value, (uintptr_t)&slot[2].value);
+		CString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 94: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t))handler->handler)(tmpStr, slot[1].value);
+		CString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 95: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpStr, slot[1].value, slot[2].value);
+		CString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 96:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value, slot[7].value);
+		break;
+	case 97:
+		retObj = ((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 98:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 99:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 100:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, (uintptr_t)&slot[5].value);
+		break;
+	case 101:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 102:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 103:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 104:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value);
+		break;
+	case 105:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 106:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 107:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].typeId, slot[3].addr);
+		break;
+	case 108:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].typeId, slot[3].addr);
+		break;
+	case 110:
+		retObj = ((uintptr_t (*)(uintptr_t))handler->handler)(slot[1].value);
+		break;
+	case 111:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 112:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 113:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value);
+		break;
+	case 114:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, (uintptr_t)&slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 115:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, (uintptr_t)&slot[5].value);
+		break;
+	case 116:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 117:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 118:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 119:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 120:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 121:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 122: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t, uintptr_t))handler->handler)(tmpStr, slot[1].value, slot[2].value, slot[3].value);
+		CString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 123: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		uintptr_t s;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t, uintptr_t))handler->handler)(tmpStr, slot[1].value, slot[2].value, slot[3].value);
+		s = CString_GetString((void *)(uintptr_t)ret);
+		CUString_AssignStr((void *)(uintptr_t)retObj, s);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 124:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value);
+		break;
+	case 125:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value);
+		break;
+	case 126: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t))handler->handler)(tmpStr, slot[1].value);
+		CString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 127:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 128:
+		((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value);
+		break;
+	case 129:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 130:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value);
+		break;
+	case 131:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value);
+		break;
+	case 132:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 133:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        (uintptr_t)&slot[1].value, (uintptr_t)&slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value);
+		break;
+	case 134:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        (uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value);
+		break;
+	case 135:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, (uintptr_t)&slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value);
+		break;
+	case 136:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value);
+		break;
+	case 137:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 138:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value);
+		break;
+	case 139:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value, slot[7].value, slot[8].value);
+		break;
+	case 140:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        (uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value);
+		break;
+	case 141:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 142:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        (uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value);
+		break;
+	case 143:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        (uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value, slot[7].value);
+		break;
+	case 144:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value);
+		break;
+	case 145:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value);
+		break;
+	case 146:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 147:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 148:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, (uintptr_t)&slot[6].value, slot[7].value, slot[8].value, slot[9].value);
+		break;
+	case 149:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, (uintptr_t)&slot[3].value, (uintptr_t)&slot[4].value, (uintptr_t)&slot[5].value, slot[6].value, slot[7].value,
+		        (uintptr_t)&slot[8].value, (uintptr_t)&slot[9].value, slot[10].value, (uintptr_t)&slot[11].value);
+		break;
+	case 150: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpStr, slot[1].value, slot[2].value);
+		CString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 151: {
+		uint8_t tmpStr[sizeof(CString)];
+		uintptr_t ret;
+		ret = ((uintptr_t (*)(void *, uintptr_t, uintptr_t))handler->handler)(tmpStr, slot[1].value, (uintptr_t)&slot[2].value);
+		CString_Assign((void *)(uintptr_t)retObj, (void *)(uintptr_t)ret);
+		CString_Destructor((CString *)tmpStr);
+	} break;
+	case 152:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, (uintptr_t)&slot[2].value, (uintptr_t)&slot[3].value, (uintptr_t)&slot[4].value);
+		break;
+	case 153:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 154:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value, slot[6].value);
+		break;
+	case 155:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, (uintptr_t)&slot[3].value, (uintptr_t)&slot[4].value, slot[5].value, (uintptr_t)&slot[6].value);
+		break;
+	case 156:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, slot[2].value, slot[3].value, slot[4].value, slot[5].value);
+		break;
+	case 157:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value, (uintptr_t)&slot[3].value);
+		break;
+	case 158:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(
+		        slot[1].value, (uintptr_t)&slot[2].value, slot[3].value, (uintptr_t)&slot[4].value, slot[5].value);
+		break;
+	case 159:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 160:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 161:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value);
+		break;
+	case 162:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 163:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value, slot[3].value);
+		break;
+	case 164:
+		retObj = ((uintptr_t (*)(uintptr_t))handler->handler)((uintptr_t)&slot[1].value);
+		break;
+	case 165:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value, slot[3].value);
+		break;
+	case 166:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t))handler->handler)(slot[1].value, (uintptr_t)&slot[2].value);
+		break;
+	case 167:
+		((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 168:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)((uintptr_t)&slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 169:
+		retObj = ((uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t))handler->handler)(slot[1].value, slot[2].value, slot[3].value, slot[4].value);
+		break;
+	case 22:
+	case 109:
+	default:
+		break;
+	}
+
+
+---
+// wombat_exec.c lines 2026-2050:
+		ch -= 'C'; // 0x43
+
+		if (ch <= 57) {
+			switch (resultTypeLookup[ch]) {
+			case 0: // 'C' - location output (6 bytes)
+				CExecThread_StoreResult(thread, paramCount - 1, &slot[paramCount].value, 6);
+				paramCount++;
+				break;
+			case 1: // 'I' - int output
+				tmp = slot[paramCount].value;
+				CExecThread_StoreResult(thread, paramCount - 1, &tmp, sizeof(void *));
+				paramCount++;
+				break;
+			case 2: // 'O' - object output
+				tmp = slot[paramCount].value;
+				CExecThread_StoreResult(thread, paramCount - 1, &tmp, sizeof(void *));
+				paramCount++;
+				break;
+			case 3: // '|' - separator
+				break;
+			default: // any other char
+				paramCount++;
+				break;
+			}
+		} else {
+
+---
+// wombat_exec.c lines 2056-2083:
+
+	// Section 6: Return dispatch
+	// Push return value to scope based on return type
+	switch (retType) {
+	case 0: // int/obj
+		tmp = retObj;
+		CScope_PushValue(&thread->scope, &tmp, sizeof(void *));
+		break;
+	case 1: // string - push CString
+		CScope_PushCString(&thread->scope, retObj);
+		break;
+	case 2: // ustring - push CUString
+		CScope_PushCUString(&thread->scope, retObj);
+		break;
+	case 3: // location - push 6-byte value
+		CScope_PushValue(&thread->scope, &retObj, 6);
+		break;
+	case 4: // same as case 0
+		tmp = retObj;
+		CScope_PushValue(&thread->scope, &tmp, sizeof(void *));
+		break;
+	case 5: // special push
+		CScope_PushResult5(&thread->scope, retObj);
+		break;
+	default:
+		break;
+	}
+#undef retObj
+
+---
+// wombat_exec.c lines 3474-3491:
+	reverse = flags & 1;
+	sortType = flags & ~1;
+
+	switch (sortType) {
+	case 0:
+		cmpfn = sortList_cmpInt;
+		break;
+	case 2:
+		cmpfn = sortList_cmpStr;
+		break;
+	case 4:
+		cmpfn = sortList_cmpObj;
+		break;
+	default:
+		ThreadList_FinishCurrent(&g_activeThreadList, 0);
+		return;
+	}
+
+
+---
+// wombat_exec.c lines 4668-4689:
+			if (tokLen <= 0)
+				goto advance;
+
+			switch (colTypes[col]) {
+			case 0: // int
+				CArray_SetIntElem(arr, col, row, atoi(ptr));
+				break;
+			case 1: // string
+				CString_Constructor(&tmpStr, ptr);
+				CArray_SetStrElem(arr, col, row, &tmpStr);
+				CString_Destructor(&tmpStr);
+				break;
+			case 2: // unicode string
+				Hex2Wchar(ptr, wbuf);
+				CUString_Constructor(&tmpUStr, wbuf);
+				CArray_SetUStrElem(arr, col, row, &tmpUStr);
+				CUString_Destructor(&tmpUStr);
+				break;
+			default:
+				goto advance;
+			}
+advance:
+
+---
+// wombat_exec.c lines 4731-4747:
+
+	node = list->head;
+	while (node != NULL) {
+		switch (node->typeTag) {
+		case 0:
+			CArray_SetIntElem(arr, x, y, node->value);
+			break;
+		case 1:
+			CArray_SetStrElem(arr, x, y, (void *)(uintptr_t)node->value);
+			break;
+		case 2:
+			CArray_SetUStrElem(arr, x, y, (void *)(uintptr_t)node->value);
+			break;
+		default:
+			return;
+		}
+		x++;
+
+---
+// wombat_exec.c lines 4997-5008:
+int
+Script_getCompileFlag(int flagId)
+{
+	switch (flagId) {
+	case 1:
+		return 1;
+	case 2:
+		return 0;
+	default:
+		return 0;
+	}
+}
+
+---
+// wombat_exec.c lines 6146-6156:
+	while (cur != NULL) {
+		printList_delayLoop(depth);
+
+		switch ((int)cur->typeTag) {
+		case 0:
+			break;
+		case 5:
+			printList_recursive((CList *)(uintptr_t)cur->value, depth + 1);
+			break;
+		}
+
+
+---
+// wombat_exec.c lines 7491-7523:
+	}
+
+	dir = CalcDirection(loc1, loc2);
+	switch (dir) {
+	case 0:
+		CString_Constructor(dest, "to the north");
+		break;
+	case 1:
+		CString_Constructor(dest, "to the northeast");
+		break;
+	case 2:
+		CString_Constructor(dest, "to the east");
+		break;
+	case 3:
+		CString_Constructor(dest, "to the southeast");
+		break;
+	case 4:
+		CString_Constructor(dest, "to the south");
+		break;
+	case 5:
+		CString_Constructor(dest, "to the southwest");
+		break;
+	case 6:
+		CString_Constructor(dest, "to the west");
+		break;
+	case 7:
+		CString_Constructor(dest, "to the northwest");
+		break;
+	default:
+		CString_Constructor(dest, "in some direction");
+		break;
+	}
+	return dest;
+
+---
+// wombat_exec.c lines 7558-7584:
+		return dest;
+	}
+
+	switch (distTable[idx]) {
+	case 0:
+		CString_Constructor(dest, "right here");
+		break;
+	case 1:
+		CString_Constructor(dest, "just a short way");
+		break;
+	case 2:
+		CString_Constructor(dest, "a ways");
+		break;
+	case 3:
+		CString_Constructor(dest, "a fair distance");
+		break;
+	case 4:
+		CString_Constructor(dest, "a long way");
+		break;
+	case 5:
+		CString_Constructor(dest, "quite a long distance");
+		break;
+	default:
+		CString_Constructor(dest, "a long journey");
+		break;
+	}
+	return dest;
+
+---
+// wombat_exec.c lines 9581-9595:
+	int sex;
+
+	sex = Script_getSex(serial);
+	switch (sex) {
+	case 0:
+		CString_Constructor(out, "he");
+		break;
+	case 1:
+		CString_Constructor(out, "she");
+		break;
+	default:
+		CString_Constructor(out, "it");
+		break;
+	}
+	return out;
+
+---
+// wombat_exec.c lines 9607-9621:
+	int sex;
+
+	sex = Script_getSex(serial);
+	switch (sex) {
+	case 0:
+		CString_Constructor(out, "him");
+		break;
+	case 1:
+		CString_Constructor(out, "her");
+		break;
+	default:
+		CString_Constructor(out, "it");
+		break;
+	}
+	return out;
+
+---
+// wombat_exec.c lines 9633-9647:
+	int sex;
+
+	sex = Script_getSex(serial);
+	switch (sex) {
+	case 0:
+		CString_Constructor(out, "his");
+		break;
+	case 1:
+		CString_Constructor(out, "her");
+		break;
+	default:
+		CString_Constructor(out, "its");
+		break;
+	}
+	return out;
+
+---
+// wombat_exec.c lines 10536-10549:
+	if (ent == NULL)
+		return 0;
+	mob = (CMobile *)ent;
+	switch (statId) {
+	case 0:
+		return (int)CMobile_GetMaxHp(mob);
+	case 1:
+		return (int)CMobile_GetMaxStamina(mob);
+	case 2:
+		return (int)CMobile_GetMaxMana(mob);
+	default:
+		return 0;
+	}
+}
+
+---
+// wombat_exec.c lines 10564-10577:
+	if (ent == NULL)
+		return 0;
+	mob = (CMobile *)ent;
+	switch (statId) {
+	case 0:
+		return ((int (*)(void *, int))VT_FN(ent, VT_SET_MAX_HP))(mob, value);
+	case 1:
+		return ((int (*)(void *, int))VT_FN(ent, VT_SET_MAX_STAMINA))(mob, value);
+	case 2:
+		return ((int (*)(void *, int))VT_FN(ent, VT_SET_MAX_MANA))(mob, value);
+	default:
+		return 0;
+	}
+}
+
+---
+// wombat_exec.c lines 14639-14656:
+	CString_DefaultConstructor((CString *)tmpStr);
+	resDef = CResourceTypeManager_FindByName(CString_GetCStr(inStr));
+	if (resDef != NULL && (unsigned int)resId <= 3) {
+		switch (resId) {
+		case 0:
+			CString_AssignCStr((CString *)tmpStr, CResourceType_GetFoodName(resDef));
+			break;
+		case 1:
+			CString_AssignCStr((CString *)tmpStr, CResourceType_GetName1(resDef));
+			break;
+		case 2:
+			CString_AssignCStr((CString *)tmpStr, CResourceType_GetName2(resDef));
+			break;
+		case 3:
+			CString_AssignCStr((CString *)tmpStr, CResourceType_GetName3(resDef));
+			break;
+		}
+	}
+
+---
+// wombat_exec.c lines 15447-15483:
+	if (objArg == NULL)
+		return;
+
+	switch (trigType) {
+	case 1:
+	case 2:
+	case 7:
+	case 11:
+	case 12:
+	case 13:
+	case 16:
+	case 17:
+	case 23:
+	case 28:
+	case 39:
+	case 40:
+	case 41:
+	case 42:
+	case 60:
+		callerEntity = GetCurrentThreadEntity();
+		if (callerEntity != NULL)
+			callerSerial = CMobile_GetSerial((CMobile *)callerEntity);
+		else
+			callerSerial = 0;
+
+		Entity_ExecuteEvent(&ent->resourceEntity.entity, trigType, objArgSerial);
+
+		found = CWorld_FindBySerial(g_World, callerSerial);
+		if (found != callerEntity)
+			ThreadList_FinishCurrent(&g_activeThreadList, 0);
+		break;
+
+	default:
+		ThreadList_FinishCurrent(&g_activeThreadList, 0);
+		break;
+	}
+}
+
+=== wombat_stl.c ===
+[no switches or define groups found]
+

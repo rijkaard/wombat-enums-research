@@ -1,0 +1,2355 @@
+You are analyzing decompiled C source code from the Ultima Online demo server (June 1998, binary "ouo"). This is reverse-engineered code — integer constants that were originally enums lost their names during decompilation.
+
+Your task: identify ALL integer constants that clearly belong to a named enum — i.e. discrete values forming a logical named set. Prioritise switch-statement cases, then #define sequences, then magic integers in comparisons.
+
+**ALREADY DEFINED — skip these entirely:**
+- EntityTypeTag (ETYPE_ITEM=1, ETYPE_CONTAINER=2, ETYPE_WEAPON=3, ETYPE_MOBILE=4, ETYPE_NPC=5, ETYPE_PLAYER=6, ETYPE_SHOPKEEPER=7, ETYPE_GUARD=12, ETYPE_MULTI=8, ETYPE_EGG=9, ETYPE_SIGNPOST=10, ETYPE_BBOARD=11)
+- EventType (in entity.h)
+- AccountFlag bitmask (in account.h)
+- ItemFlag bitmask (in item.h)
+- FeatureFlag bitmask (in feature.h)
+- MobileFlag bitmask (in mobile.h)
+- PlayerFlag bitmask (in player.h)
+- TileFlag, LandTileFlag, TerrainTileFlag bitmasks (in terrain.h)
+- CipherType, GameCipher, Protocol (in version.h)
+- PacketType_* — inbound opcodes (in packet_handler.h)
+- TIMER_EVENT_* #defines (in timer.h) — these SHOULD become an enum, note that
+- VT_* #defines in vtable.h — vtable byte offsets, keep as #define
+
+**DO NOT include:**
+- Bitmask / flag values (those are bit-OR'd together, not mutually exclusive)
+- Sizes, counts, buffer lengths, array dimensions
+- Version numbers, magic file signatures
+- Crypto constants
+
+**OUTPUT FORMAT — output ONLY markdown, nothing else:**
+
+For each enum candidate:
+
+## CandidateName
+**Source:** file.c:line-range
+**Usage:** one-line description of what this discriminates
+**Confidence:** high | medium | low
+
+| Member | Value | Notes |
+|--------|-------|-------|
+| MEMBER_A | 0 | brief context |
+| MEMBER_B | 1 | brief context |
+
+---
+
+If a section has no new candidates: write *No new enum candidates.*
+
+**THIS GROUP FOCUS:** Outbound packet opcodes, speech modes (regular/emote/whisper/yell/system/gm), target cursor types (object/tile/cancel), map commands, bboard sub-commands, GUMP IDs for containers/paperdoll.
+
+=== packet_handler.h ===
+#ifndef PACKET_HANDLER_H_
+#define PACKET_HANDLER_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CLocation CLocation;
+__extension__ typedef struct CMobile CMobile;
+__extension__ typedef struct CPlayer CPlayer;
+__extension__ typedef struct CString CString;
+__extension__ typedef struct CVector CVector;
+__extension__ typedef struct TagNode TagNode;
+__extension__ typedef struct ResQuerySession ResQuerySession;
+__extension__ typedef struct CUserSock CUserSock;
+__extension__ typedef struct CWorld CWorld;
+
+/*
+ * Inbound packet opcodes, matched by DoHandlePacket_Player and its
+ * sibling dispatchers.
+ */
+enum {
+	PacketType_LOGIN = 0x00,
+	PacketType_REQ_MOVE = 0x02,
+	PacketType_LOGOUT = 0x01,
+	PacketType_SPEECH = 0x03,
+	PacketType_GODMODE_TOGGLE = 0x04,
+	PacketType_ATTACK = 0x05,
+	PacketType_REQ_OBJUSE = 0x06,
+	PacketType_REQ_GETOBJ = 0x07,
+	PacketType_REQ_DROPOBJ = 0x08,
+	PacketType_REQ_LOOK = 0x09,
+	PacketType_PAPERDOLL = 0x0F, // unimplemented in UoDemo.exe
+	PacketType_GODCOMMAND = 0x12,
+	PacketType_REQ_OBJEQUIP = 0x13,
+	PacketType_OK_MOVE = 0x22,
+	PacketType_DEATH = 0x2C,
+	PacketType_CLIENTQUERY = 0x34,
+	PacketType_MOVEOBJECT = 0x37,
+	PacketType_GROUPS = 0x39,
+	PacketType_OFFERACCEPT = 0x3B,
+	PacketType_CHECK_VER = 0x4B,
+	PacketType_POSTMSG = 0x52,
+	PacketType_MAP_COMMAND = 0x56,
+	PacketType_PRELOGIN = 0x5D,
+	PacketType_BOOKPAGE = 0x66,
+	PacketType_FRIENDS = 0x69,
+	PacketType_KEY_USE = 0x6B,
+	PacketType_TARGET = 0x6C,
+	PacketType_TRADE = 0x6F,
+	PacketType_BBOARD = 0x71,
+	PacketType_COMBAT = 0x72,
+	PacketType_PING = 0x73,
+	PacketType_RENAME_MOB = 0x75,
+	PacketType_ResourceQuery = 0x79, // unknown name
+	PacketType_PICKEDOBJ = 0x7D,
+	PacketType_GodViewQuery = 0x7E, // unknown name
+	PacketType_ACCT_LOGIN_REQ = 0x80,
+	PacketType_ACCT_DEL_CHAR = 0x83,
+	PacketType_CHG_CHAR_PW = 0x84,
+	PacketType_SendResources = 0x87, // unknown name
+	PacketType_TriggerEdit = 0x8A,   // unknown name
+	PacketType_POSTLOGIN = 0x91,
+	PacketType_BOOKHDR = 0x93,
+	PacketType_HUEPICKER = 0x95,
+	PacketType_GameCentMon = 0x96, // unknown name
+	PacketType_MOBNAME = 0x98,
+	PacketType_TEXT_ENTRY = 0x9A,
+	PacketType_REQUEST_ASSIST = 0x9B,
+	PacketType_SHOP_OFFER = 0x9F,
+	PacketType_BRITANNIA_SELECT = 0xA0,
+	PacketType_HARDWARE_INFO = 0xA4,
+	PacketType_REQ_TIP = 0xA7,
+	PacketType_STRING_RESPONSE = 0xAC,
+	PacketType_SPEECH_UNICODE = 0xAD,
+	PacketType_GumpMenuSelection = 0xB1, // unknown name
+	PacketType_CHAT_TEXT = 0xB3,
+	PacketType_CHAT_OPEN = 0xB5,
+	PacketType_HELP_REQUEST = 0xB6,
+	PacketType_CHAR_PROFILE = 0xB8,
+	PacketType_CLIENT_VERSION = 0xBD,
+
+	// GM
+	PacketType_EDIT = 0x0A,
+	PacketType_TILEDATA = 0x0C,
+	PacketType_TEMPLATEDATA = 0x0E,
+	PacketType_ELEVCHANGE = 0x14,
+	PacketType_NPCCONVO_DATA = 0x19,
+	PacketType_DESTROY_OBJECT = 0x1D,
+	PacketType_AddResource = 0x35, // unknown name
+	PacketType_RESOURCETILEDATA = 0x36,
+	PacketType_NEW_ART = 0x46,
+	PacketType_NEW_TERR = 0x47,
+	PacketType_NEW_ANIM = 0x48,
+	PacketType_NEW_HUES = 0x49,
+	PacketType_DESTROY_ART = 0x4A,
+	PacketType_NEW_REGION = 0x58,
+	PacketType_DESTROY_STATIC = 0x61,
+	PacketType_MOVESTATIC = 0x62,
+	PacketType_SIMPED = 0x67,
+	PacketType_RequestAssistance = 0x9C, // unknown name
+	PacketType_GMSingle = 0x9D,          // unknown name
+};
+
+__extension__ typedef struct CTradeSession CTradeSession;
+
+/*
+ * Starting city entry used to build the CITIES_AND_CHARS packet.
+ */
+__extension__ typedef struct PlaceName PlaceName;
+struct PlaceName {
+	char city[31];
+	char place[31];
+	int16_t x;
+	int16_t y;
+	int8_t z;
+};
+
+extern const uint16_t g_NotorietyHueTable[]; // 0x0061DB10
+extern uint32_t g_gcmVersion; // 0x00621A18
+extern int g_EditorStaticCreateFlag; // 0x00645B48
+/*
+ * One slot of a GM editor tile group (0x124 bytes): a 3x3 neighborhood
+ * pattern and up to 64 random tile choices. Accessed by the SIMPED
+ * handlers at entry + 0x158 + slot * 0x124.
+ */
+__extension__ typedef struct CEditorTileSlot CEditorTileSlot;
+struct CEditorTileSlot {
+	int32_t pattern[3][3];      // 0x00
+	int32_t tileChoices[64];    // 0x24 (-1 = invalid)
+};
+
+/*
+ * GM editor tile group, loaded from client editor packets and stored in
+ * g_EditorTileGroups[]. Layout: header[0x58] + tileIds[64] at 0x58 +
+ * slots[64] at 0x158.
+ */
+__extension__ typedef struct CEditorTileGroup CEditorTileGroup;
+struct CEditorTileGroup {
+	uint8_t header[0x58];           // 0x00
+	int32_t tileIds[64];            // 0x58 (masked with 0x7FFF)
+	CEditorTileSlot slots[64];      // 0x158
+};
+
+extern CEditorTileGroup *g_EditorTileGroups[64]; // 0x00648318
+extern int g_SignpostCount; // 0x0068B398
+extern CTradeSession *g_TradeSessionList; // 0x006933D4
+extern ResQuerySession *g_ResSessionSlots[8]; // 0x006E7308
+extern char *g_ResQueryEntryNames[100]; // 0x006E7328
+extern int32_t g_ResQueryEntryValues[100]; // 0x006E74B8
+extern int g_ResQueryTemplateLimit; // 0x006E7648
+extern int g_ResQueryEntryIndex; // 0x006E764C
+extern uint32_t g_gcmState; // 0x006E7658
+extern CItem *g_gcmTarget; // 0x006E765C
+extern uint32_t g_gcmTimestamp; // 0x006E7660
+extern int g_ResSessionInit; // 0x006E7664
+extern int g_ResQueryTypeCount; // 0x006E7668
+extern PlaceName g_PlaceNameList[];
+extern int g_PlaceNameCount;
+extern int g_VendorSawMatch;
+
+char *NamedResource_Find(char *name); // 0x00447A91
+void NamedResource_LoadAll(void); // 0x00447AE9
+void CPlayer_MacroHandler_Stub1(CPlayer *self, uint32_t arg1, uint32_t arg2); // 0x004484B4
+void CPlayer_MacroHandler_Stub2(CPlayer *self, uint32_t arg1, uint32_t arg2); // 0x004484C1
+void CPlayer_MacroHandler_Stub3(CPlayer *self, uint32_t arg1, uint32_t arg2); // 0x004484CE
+void LoadAll_LVN_Hostname(CString *str); // 0x004484DB
+void ShowIds(CItem *player); // 0x004485E7
+CTradeSession *CloseTrade(CTradeSession *session, int deleteFlag); // 0x0044A7A0
+CItem *GetCountVictim(CItem *entity); // 0x0044DA10
+int GetCountVictimTag(CItem *entity, uint32_t *outSerial); // 0x0044DA72
+int SetCountVictim(CItem *entity, uint32_t serial); // 0x0044DAAD
+int ClearCountVictim(CItem *entity); // 0x0044DAEA
+void ShowEntityLocation(CItem *entity); // 0x0044DB18
+void DoJailCommand(CItem *commander); // 0x0044DC6E
+void DoUnjailCommand(CItem *commander); // 0x0044DD52
+void DoReleaseCommand(CItem *commander, const char *locName); // 0x0044DE70
+void CEditorObj_HandleEdit(CPlayer *player, int type, int16_t x, int16_t y, int8_t z, uint16_t id, uint16_t hue); // 0x0045AD13
+int FindLocation(const char *name, CLocation *out); // 0x00467500
+uint16_t GetPacketOffset(uint8_t *buf); // 0x00478770
+uint16_t GetGlobalOffset(void); // 0x004787B0
+int PacketIsDynamicSize(uint8_t *buf); // 0x004787C0
+void SendToClient(CItem *entity, uint8_t *buf, int range); // 0x0047E0D1
+void SendToClientList(CVector *list, uint8_t *buf); // 0x0047E11A
+void BroadcastToNearby(uint8_t *buf, CLocation *loc, int maxRecipients); // 0x0047E166
+void BroadcastToRangeWithLOS(uint8_t *buf, CLocation *loc, int maxCount, int range); // 0x0047E27D
+void HandlePacket_LOGIN(CUserSock *this, uint8_t *buf); // 0x0047E45C
+void HandlePacket_POSTLOGIN_UserSock(CUserSock *this); // 0x0047E768
+void HandlePacket_PRELOGIN(CUserSock *this, uint8_t *buf); // 0x0047E79E
+void HandlePacket_ACCT_LOGIN_REQ_original(CUserSock *this, uint8_t *buf); // 0x0047E8D8
+void HandlePacket_ACCT_LOGIN_REQ(CUserSock *this, uint8_t *buf); // 0x0047E8D8
+void HandlePacket_ACCT_DEL_CHAR(CUserSock *this, uint8_t *buf); // 0x0047EA8F
+void HandlePacket_CHG_CHAR_PW(CUserSock *this, uint8_t *buf); // 0x0047EADE
+void Handle_LookAt(CPlayer *this, uint32_t targetSerial); // 0x0048E779
+void Player_Login(CPlayer *this, uint32_t addr); // 0x00492746
+void PostLogin(CPlayer *player, uint32_t addr); // 0x0049275B
+void Player_LoginSequence(CPlayer *this, uint32_t addr); // 0x00492760
+void HandlePacket_GODMODE_TOGGLE(CPlayer *this, uint8_t *buf); // 0x00492CBA
+void HandlePacket_POSTLOGIN_Player(CPlayer *this, uint8_t *buf); // 0x00493170
+void HandlePacket_POSTMSG(CPlayer *this, uint8_t *buf); // 0x004931CF
+void HandlePacket_CHECK_VER(CPlayer *this, uint8_t *buf); // 0x0049320F
+void HandlePacket_GumpMenuSelection(CPlayer *this, uint8_t *buf); // 0x00493248
+void HandlePacket_REQ_MOVE(CPlayer *this, uint8_t *buf); // 0x00493495
+void HandlePacket_HARDWARE_INFO(CPlayer *this, uint8_t *buf); // 0x004934DE
+void HandlePacket_SPEECH(CPlayer *this, uint8_t *buf); // 0x0049398C
+void HandlePacket_REQ_OBJUSE(CPlayer *this, uint8_t *buf); // 0x00493E4C
+void HandlePacket_REQ_GETOBJ(CPlayer *this, uint8_t *buf); // 0x004942A6
+void HandlePacket_REQ_DROPOBJ(CPlayer *this, uint8_t *buf); // 0x00494D6F
+void HandlePacket_ATTACK(CPlayer *this, uint8_t *buf); // 0x00495D46
+void HandlePacket_GODCOMMAND(CPlayer *this, uint8_t *buf); // 0x00495DBE
+void HandlePacket_REQ_LOOK(CPlayer *this, uint8_t *buf); // 0x00495E18
+void HandlePacket_REQ_OBJEQUIP(CPlayer *this, uint8_t *buf); // 0x00495E4D
+void HandlePacket_RESOURCETILEDATA(CPlayer *this, uint8_t *buf); // 0x0049606F
+void SendStatusToPlayer(CMobile *mob, CPlayer *player, uint32_t serial, uint8_t flag); // 0x004963DD
+void HandlePacket_CLIENTQUERY(CPlayer *this, uint8_t *buf); // 0x004964CA
+void HandlePacket_ELEVCHANGE(CPlayer *this, uint8_t *buf); // 0x00496A03
+void HandlePacket_MOVEOBJECT(CPlayer *this, uint8_t *buf); // 0x00496AF7
+void HandlePacket_GROUPS(CPlayer *this, uint8_t *buf); // 0x00496BD6
+void HandlePacket_OFFERACCEPT(CPlayer *this, uint8_t *buf); // 0x00496C0F
+void HandlePacket_SHOP_OFFER(CPlayer *this, uint8_t *buf); // 0x00496D55
+void HandlePacket_DESTROY_OBJECT(CPlayer *this, uint8_t *buf); // 0x00496E7D
+void HandlePacket_MAP_COMMAND(CPlayer *this, uint8_t *buf); // 0x0049743B
+void HandlePacket_DEATH(CPlayer *this, uint8_t *buf); // 0x004976D3
+void HandlePacket_KEY_USE(CPlayer *this, uint8_t *buf); // 0x00497754
+void HandlePacket_FRIENDS(CPlayer *this, uint8_t *buf); // 0x00497759
+void HandlePacket_TARGET(CPlayer *this, uint8_t *buf); // 0x0049775E
+void HandlePacket_TRADE(CPlayer *this, uint8_t *buf); // 0x0049798B
+void BBoard_EnableBroadcastMode(uint8_t *buf); // 0x00497ACD
+void HandlePacket_BBOARD(CPlayer *this, uint8_t *buf); // 0x00497B05
+void HandlePacket_PING(CPlayer *this, uint8_t *buf); // 0x00497F5F
+void HandlePacket_COMBAT(CPlayer *this, uint8_t *buf); // 0x00497F90
+void HandlePacket_OK_MOVE(CPlayer *this, uint8_t *buf); // 0x00498015
+void HandlePacket_RENAME_MOB(CPlayer *this, uint8_t *buf); // 0x00498078
+void HandlePacket_PICKEDOBJ(CPlayer *this, uint8_t *buf); // 0x00498185
+void HandlePacket_HUEPICKER(CPlayer *this, uint8_t *buf); // 0x00498255
+void HandlePacket_MOBNAME(CPlayer *this, uint8_t *buf); // 0x004982EA
+void HandlePacket_BRITANNIA_SELECT(CUserSock *this, uint8_t *buf); // 0x00498335
+void HandlePacket_TEXT_ENTRY(CPlayer *this, uint8_t *buf); // 0x0049835A
+void HandlePacket_REQUEST_ASSIST(CPlayer *this, uint8_t *buf); // 0x00498461
+void HandlePacket_RequestAssistance(CPlayer *this, uint8_t *buf); // 0x00498505
+void HandlePacket_REQ_TIP(CPlayer *this, uint8_t *buf); // 0x004986A9
+void HandlePacket_STRING_RESPONSE(CPlayer *this, uint8_t *buf); // 0x004986AE
+void DoHandlePacket_Player(CPlayer *this, int type, uint8_t *buf); // 0x0049D19E
+uint16_t InitializeGlobalPacketOffset(void); // 0x0049DA80
+uint16_t SetPacketType(uint8_t *buf, uint8_t type); // 0x0049DAA0
+uint16_t GetSizeLength(uint8_t *buf); // 0x0049DAC0
+uint8_t PacketManager_GetPacketByte(uint8_t *ptr); // 0x0049DB00
+uint16_t SetPacketOffset(uint8_t *buf, uint16_t off); // 0x0049DB10
+uint16_t SetGlobalOffset(uint16_t off); // 0x0049DB50
+void BuildTriggerPacket(uint8_t *buf, uint8_t subtype, int32_t datalen, char *data); // 0x004B3390
+void HandlePacket_GodViewQuery(CPlayer *this, uint8_t *buf); // 0x004B4CE4
+void SaveResources(void); // 0x004B503E
+TagNode *TriggerEdit_FindTagDef(CItem *entity, const char *name); // 0x004B56A1
+void HandlePacket_TriggerEdit(CPlayer *this, uint8_t *buf); // 0x004B5DC7
+void Script_createPlaceHolder(uint32_t serial); // 0x004B7616
+void HandlePacket_SPEECH_UNICODE(CPlayer *this, uint8_t *buf); // 0x004DB1C1
+void CWorld_SpeechNotifyNearbyUnicode(CWorld *self, uint32_t serial, CLocation *loc, uint16_t *text, int unused, int range); // 0x004DB1C6
+void DoorClose(CItem *door, int unused); // 0x004DB6CC
+void UseDoor(CItem *door); // 0x004DBC41
+void SendOpenGump(CPlayer *player, uint32_t playerSerial, uint32_t containerSerial, uint16_t gumpType); // 0x004DC355
+void UseItem_Default(CPlayer *player, CItem *entity); // 0x004DCC42
+void UseItemDispatch(CItem *player, CItem *entity); // 0x004DCCB5
+void DispatchDoubleClick(CPlayer *this, CItem *entity, int isPaperdoll); // 0x004DCD04
+void Vendor_SayTo(CPlayer *player, CMobile *vendor, char *text);
+void HandlePacket_CLIENT_VERSION(CUserSock *this, uint8_t *buf);
+void HandlePacket_SKILLOCK(CPlayer *this, uint8_t *buf);
+uint16_t ClampStat(int32_t val);
+void HandlePacket_TILEDATA(CPlayer *this, uint8_t *buf);
+void HandlePacket_DESTROY_STATIC(CPlayer *this, uint8_t *buf);
+void HandlePacket_MOVESTATIC(CPlayer *this, uint8_t *buf);
+void HandlePacket_EDIT(CPlayer *this, uint8_t *buf);
+void HandlePacket_TEMPLATEDATA(CPlayer *this, uint8_t *buf);
+void HandlePacket_AddResource(CPlayer *this, uint8_t *buf);
+void HandlePacket_NPCCONVO_DATA(CPlayer *this, uint8_t *buf);
+void HandlePacket_NEW_HUES(CPlayer *this, uint8_t *buf);
+void HandlePacket_NEW_REGION(CPlayer *this, uint8_t *buf);
+void HandlePacket_NEW_ANIM(CPlayer *this, uint8_t *buf);
+void HandlePacket_DESTROY_ART(CPlayer *this, uint8_t *buf);
+void HandlePacket_NEW_ART(CPlayer *this, uint8_t *buf);
+void HandlePacket_NEW_TERR(CPlayer *this, uint8_t *buf);
+void HandlePacket_SIMPED(CPlayer *this, uint8_t *buf);
+void HandlePacket_GMSingle(CPlayer *this, uint8_t *buf);
+void HandlePacket_POSTLOGIN(CUserSock *this, uint8_t *buf);
+
+#endif /* PACKET_HANDLER_H_ */
+
+
+=== packet_handler.c (switch statements) ===
+// packet_handler.c lines 924-1085:
+	if (!CPlayer_IsEditing(player))
+		return;
+
+	switch (type & 0xFF) {
+	case 0:
+		CConfig_NoOp_4688C1("Outdated form of editing.");
+		break;
+
+	case 5: {
+		// Place/replace static: find highest item and remove it.
+		CLocation_Set(&loc, x, y, 0);
+		if (!CBlockManager_IsValidCoord(&g_SpatialGrid, x & 0xFFFF, y & 0xFFFF))
+			break;
+
+		item = FindHighestItemAtXY(g_World, loc.x, loc.y);
+		if (item != NULL) {
+			if (VT_IsContainer(item)) {
+				if (VT_IsPlayer(item))
+					break;
+			}
+			if (VT_IsContainer(item)) {
+				// Delete container via destructor
+				CItem *mob = item;
+				if (mob != NULL) {
+					((CItem * (*)(void *, int)) VT_FN(mob, VT_DTOR))(mob, 1);
+				}
+			} else {
+				FreeStaticItem(item);
+			}
+		}
+		break;
+	}
+
+	case 4:
+	case 11: {
+		// Create item (dynamic for type 4, static for type 11).
+		blockIdx = CBlockManager_GetBlockIndex(&g_SpatialGrid, x & 0xFFFF, y & 0xFFFF, 0);
+		USED(blockIdx); // binary computes but discards
+
+		z_val = (int)(int8_t)z;
+		CLocation_Set(&loc, x, y, (int16_t)z_val);
+
+		if (!CBlockManager_IsValidCoord(&g_SpatialGrid, x & 0xFFFF, y & 0xFFFF))
+			break;
+
+		if ((type & 0xFF) == 0x0B)
+			g_EditorStaticCreateFlag = 1;
+
+		Static_Lock();
+
+		isDynamic = ((type & 0xFF) != 4) ? 1 : 0;
+
+		if (isDynamic && g_EditorStaticCreateFlag)
+			item = (CItem *)CreateStaticEntity();
+		else
+			item = CWorld_CreateItem(g_World, id);
+
+		g_EditorStaticCreateFlag = 0;
+
+		if (item == NULL) {
+			Static_Unlock();
+			break;
+		}
+
+		CString_Constructor(&nameStr, ((const char *(*)(void *, int))VT_FN(item, VT_SPEAK_SYS_MSG))(item, 1));
+
+		CEntity_SetBodyType(item, id);
+
+		// Set hue - use arg if nonzero, else tiledata default
+		if ((hue & 0xFFFF) != 0) {
+			item->resourceEntity.entity.color = hue;
+		} else {
+			item->resourceEntity.entity.color = g_ItemTileData[id & 0xFFFF].value2;
+		}
+
+		if (VT_IsContainer(item)) {
+			CLocation_SetLoc((CLocation *)&item->resourceEntity.nextInContainer, &loc);
+			CItem_Setup(item, 0, &loc, 0, 1);
+		}
+
+		((void (*)(void *, CLocation *))VT_FN(item, VT_DROP_AT_FEET))(item, &loc);
+
+		((void (*)(void *))VT_FN(item, VT_REATTACH_SPATIAL))(item);
+
+		Static_Unlock();
+
+		if ((type & 0xFF) == 4) {
+			if (!ValidateInWorld(item))
+				item = NULL;
+		}
+
+		CString_Constructor(&logStr, "obj create ");
+		CString_ConcatInt(&logStr, id & 0xFFFF);
+		CString_AppendCStr(&logStr, " \"");
+		CString_ConcatCString(&logStr, &nameStr);
+		CString_AppendCStr(&logStr, "\" (");
+		CString_ConcatInt(&logStr, (int)(int16_t)loc.x);
+		CString_AppendCStr(&logStr, ", ");
+		CString_ConcatInt(&logStr, (int)(int16_t)loc.y);
+		CString_AppendCStr(&logStr, ", ");
+		CString_ConcatInt(&logStr, (int)(int16_t)loc.z);
+		CString_AppendCStr(&logStr, ")");
+
+		EventLogger_Log(&g_EventLogger, player->accountNum, (uint32_t)(uint8_t)player->characterNum, CMobile_GetSerial((CMobile *)player),
+		        ((const char *(*)(void *))VT_FN((CItem *)player, VT_GET_NAME))((CItem *)player), "godcommand", "misc", CString_GetBuffer(&logStr));
+
+		CString_Destructor(&logStr);
+		CString_Destructor(&nameStr);
+		break;
+	}
+
+	case 7: {
+		// Create NPC from template.
+		CLocation_Set(&loc, x, y, (int16_t)(int8_t)z);
+
+		if (!CBlockManager_IsValidCoord(&g_SpatialGrid, x & 0xFFFF, y & 0xFFFF))
+			break;
+
+		creatureHeight = GetCreatureHeight(id & 0xFFFF);
+
+		terrainZ = CTerrainManager_CanWalkWrapper(loc, -128, 127, 16, creatureHeight, NULL, 0);
+
+		CString_DefaultConstructor(&nameStr);
+
+		if (terrainZ != (int)(int8_t)0x80) {
+			loc.z = (int16_t)terrainZ;
+
+			npc = CTemplateManager_CreateFromTemplate(id & 0xFFFF, &loc, 0, 2, NULL);
+
+			if (npc != NULL) {
+				CString_AssignCStr(&nameStr, ((const char *(*)(void *, int))VT_FN(npc, VT_SPEAK_SYS_MSG))(npc, 1));
+			}
+		}
+
+		CString_Constructor(&logStr, "npc create ");
+		CString_ConcatInt(&logStr, id & 0xFFFF);
+		CString_AppendCStr(&logStr, " \"");
+		CString_ConcatCString(&logStr, &nameStr);
+		CString_AppendCStr(&logStr, "\"  (");
+		CString_ConcatInt(&logStr, (int)(int16_t)loc.x);
+		CString_AppendCStr(&logStr, ", ");
+		CString_ConcatInt(&logStr, (int)(int16_t)loc.y);
+		CString_AppendCStr(&logStr, ", ");
+		CString_ConcatInt(&logStr, (int)(int16_t)loc.z);
+		CString_AppendCStr(&logStr, ")");
+
+		EventLogger_Log(&g_EventLogger, player->accountNum, (uint32_t)(uint8_t)player->characterNum, CMobile_GetSerial((CMobile *)player),
+		        ((const char *(*)(void *))VT_FN((CItem *)player, VT_GET_NAME))((CItem *)player), "godcommand", "misc", CString_GetBuffer(&logStr));
+
+		CString_Destructor(&logStr);
+		CString_Destructor(&nameStr);
+		break;
+	}
+
+	case 6:
+		CPlayer_SetHiddenFlag(player, x & 0xFFFF);
+		// falls through to default
+	default:
+		// Cases 1,2,3,8,9,10: no-op
+		break;
+	}
+}
+
+---
+// packet_handler.c lines 2826-2884:
+		Entity_ExecuteEvent((CEntity *)this, 0x16, CMobile_GetSerial(&this->mobile), "uninvis", "v");
+	}
+
+	switch (speechType) {
+	case 0:
+	case 3:
+	case 4:
+		// Normal speech, range 9
+		if (VT_IsDead((CItem *)this))
+			Speech_BroadcastDead(this, speechType, text, hue, font, 9);
+		else
+			Speech_BroadcastAlive(this, speechType, text, hue, font, 9);
+		CMobile_SetSpeechHue(&this->mobile, hue);
+		if (!CPlayer_HasDeadFlag(this)) {
+			CWorld_SpeechNotifyNearby(
+			        &this->mobile.container.item, this->mobile.container.item.serial, &this->mobile.container.item.resourceEntity.entity.location, text, 9);
+		}
+		break;
+
+	case 8:
+		// Whisper, range 1
+		if (VT_IsDead((CItem *)this))
+			Speech_BroadcastDead(this, speechType, text, hue, font, 1);
+		else
+			Speech_BroadcastAlive(this, speechType, text, hue, font, 1);
+		CMobile_SetSpeechHue(&this->mobile, hue);
+		break;
+
+	case 9:
+		// Yell, range 18
+		if (VT_IsDead((CItem *)this))
+			Speech_BroadcastDead(this, speechType, text, hue, font, 18);
+		else
+			Speech_BroadcastAlive(this, speechType, text, hue, font, 18);
+		CMobile_SetSpeechHue(&this->mobile, hue);
+		CWorld_SpeechNotifyNearby(&this->mobile.container.item, this->mobile.container.item.serial, &this->mobile.container.item.resourceEntity.entity.location, text, 18);
+		break;
+
+	case 1:
+		// Broadcast (GM only)
+		if (!CPlayer_IsEditing(this))
+			break;
+		for (p = g_PlayerList.head; p != NULL; p = p->next) {
+			PacketManager_MakePacket_TEXT(obuf, (CItem *)this, (CItem *)p, speechType, text, hue, font);
+			SendToClient((CItem *)p, obuf, -1);
+		}
+		break;
+
+	case 2:
+		// Emote: dead players cannot emote
+		if (VT_IsDead((CItem *)this))
+			break;
+		Speech_BroadcastAlive(this, speechType, text, hue, font, 7);
+		break;
+
+	default:
+		break;
+	}
+}
+
+---
+// packet_handler.c lines 3901-4145:
+	GetByte(buf, &off, &subcommand);
+	GetString(buf, &off, &text, 0xF1);
+
+	switch (subcommand) {
+	case 0x07: // Action (stub - immediate ret in binary)
+	case 0x08: // (stub)
+	case 0x09: // (stub)
+		break;
+	case 0x24: {
+		// 0x00448372 - UseSkillByMacro
+		int skillId, skillArg;
+		const char *handler;
+		const char *attachResult;
+
+		if (VT_IsDead(&this->mobile.container.item)) {
+			CPlayer_SystemMessage(this, "You can not use skills while dead.");
+			break;
+		}
+		if (CPlayer_HasDeadFlag(this)) {
+			CPlayer_SystemMessage(this, "You can not use skills.");
+			break;
+		}
+		sscanf(text, "%d %d", &skillId, &skillArg);
+		if (!CSkillManager_HasSkill(&g_SkillManager, skillId))
+			break;
+		if (!CSkillManager_CanUseDirect(&g_SkillManager, (uint8_t)skillId)) {
+			CPlayer_SystemMessage(this, "That skill cannot be used directly.");
+			break;
+		}
+		if (!Entity_ExecuteEvent(&this->mobile.container.item.resourceEntity.entity, 0x16, (uintptr_t)this->mobile.container.item.serial, "canUseSkill", "v")) {
+			CPlayer_BusyMessage(this, 0);
+			break;
+		}
+
+		if (skillId == 46 && !feat(FEAT_SKILL_MEDITATION)) {
+			CPlayer_SystemMessage(this, "You cannot use this skill right now.");
+			break;
+		}
+		if (skillId == 47 && !feat(FEAT_SKILL_STEALTH)) {
+			CPlayer_SystemMessage(this, "You cannot use this skill right now.");
+			break;
+		}
+		if (skillId == 48 && !feat(FEAT_SKILL_REMOVE_TRAP)) {
+			CPlayer_SystemMessage(this, "You cannot use this skill right now.");
+			break;
+		}
+
+		if (!(feat(FEAT_SKILL_STEALTH) && skillId == 47)) {
+			if (((int (*)(void *))VT_FN(&this->mobile.container.item, VT_IS_HIDDEN))(&this->mobile.container.item)) {
+				((void (*)(void *, int))VT_FN(&this->mobile.container.item, VT_SET_HIDDEN))(&this->mobile.container.item, 0);
+			}
+		}
+		handler = CSkillManager_GetSkillHandler(&g_SkillManager, (int8_t)skillId);
+		attachResult = Entity_AttachScript(&this->mobile.container.item, handler, 1);
+		if (attachResult == NULL)
+			attachResult = "Script attached";
+		Entity_ExecuteEvent(&this->mobile.container.item.resourceEntity.entity, 0x16, (uintptr_t)this->mobile.container.item.serial, "useSkill", "v");
+		USED(attachResult);
+		USED(skillArg);
+		break;
+	}
+	case 0x26: {
+		// 0x0044822B - CastSpellByName
+		char incantation[480];
+		uint8_t obuf[0x42C];
+		int outIdx = 0;
+		int needHyphen = 0;
+
+		while (*text != '\0') {
+			if (*text == ' ') {
+				incantation[outIdx++] = ' ';
+				needHyphen = 0;
+			} else {
+				if (needHyphen)
+					incantation[outIdx++] = '-';
+				if (*text >= 'a' && *text <= 'z')
+					incantation[outIdx++] = *text - 0x20;
+				else
+					incantation[outIdx++] = *text;
+				needHyphen = 1;
+			}
+			text++;
+		}
+		incantation[outIdx] = '\0';
+		PacketManager_MakePacket_TEXT(obuf, NULL, (CItem *)&this->mobile.container.item, 6, incantation, 0x3B2, 0);
+		SendToClient((CItem *)&this->mobile.container.item, obuf, -1);
+		break;
+	}
+	case 0x27: {
+		OpenSpellbookToSpell(this, text);
+		break;
+	}
+	case 0x43: {
+		// 0x00447F24: OpenDoor_Equipment
+		int i;
+		CItem *item;
+
+		for (i = 0; i < 0x1A; i++) {
+			item = this->mobile.equipment[i];
+			if (item == NULL)
+				goto opendoor_nextslot;
+			if (((int (*)(void *))VT_FN(item, VT_EXCLUDED_AMOUNT))(item)) {
+				DoDoubleClick(this, this->mobile.container.item.serial, CEntity_GetLocation((CEntity *)&this->mobile.container.item), item, 0);
+				goto opendoor_done;
+			}
+			if (!VT_IsMobile2(item))
+				goto opendoor_nextslot;
+			item = ((CContainer *)item)->contents;
+			while (item != NULL) {
+				if (((int (*)(void *))VT_FN(item, VT_EXCLUDED_AMOUNT))(item)) {
+					DoDoubleClick(this, this->mobile.container.item.serial, CEntity_GetLocation((CEntity *)&this->mobile.container.item), item, 0);
+					goto opendoor_done;
+				}
+				item = item->spatialNext;
+			}
+opendoor_nextslot:;
+		}
+opendoor_done:
+		break;
+	}
+	case 0x56: {
+		// CastSpellByID (0x00448047): spell-by-ID handler.
+		int spellId, i;
+		CMobile *mob = &this->mobile;
+		CItem *found;
+
+		sscanf(text, "%d", &spellId);
+		// Step 1: search equipped items (0x00448065-0x004480F0)
+		for (i = 0; i < 26; i++) {
+			CItem *equip = mob->equipment[i];
+			if (equip == NULL)
+				continue;
+			if (((int (*)(void *))VT_FN(equip, VT_EXCLUDED_AMOUNT))(equip) == 0)
+				continue;
+			found = FindSpellInContainer(equip, spellId);
+			if (found != NULL) {
+				Entity_ExecuteEvent(&found->resourceEntity.entity, UseItem, (uintptr_t)mob->container.item.serial);
+				goto castspell_done;
+			}
+		}
+		// Step 2: search backpack contents (0x004480F5-0x00448185)
+		if (mob->equipment[21] != NULL) {
+			CItem *bp = mob->equipment[21];
+			if (VT_IsMobile2(bp)) {
+				CItem *bpchild = ((CContainer *)bp)->contents;
+				while (bpchild != NULL) {
+					if (((int (*)(void *))VT_FN(bpchild, VT_EXCLUDED_AMOUNT))(bpchild) != 0) {
+						found = FindSpellInContainer(bpchild, spellId);
+						if (found != NULL) {
+							Entity_ExecuteEvent(&found->resourceEntity.entity, UseItem, (uintptr_t)mob->container.item.serial);
+							goto castspell_done;
+						}
+					}
+					bpchild = bpchild->spatialNext;
+				}
+			}
+		}
+		CPlayer_SystemMessage(this, "You do not have that spell!");
+castspell_done:
+		break;
+	}
+	case 0x57: {
+		// 0x00447DE9 - Direction flag toggle.
+		int dirVal, dirVal2;
+
+		dirVal = atoi(text);
+		dirVal2 = atoi(text);
+		if (CPlayer_GetDirectionFlag(this, (uint8_t)dirVal) != dirVal2)
+			CPlayer_ToggleDirectionFlag(this, (uint8_t)dirVal);
+		break;
+	}
+	case 0x58: {
+		// 0x00447C8B - OpenDoor via spatial search.
+		static const int32_t dirOffX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+		static const int32_t dirOffY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+		CLocation targetLoc;
+		int dir;
+		int blockIdx;
+		CItem *cur;
+
+		CLocation_Init(&targetLoc);
+		dir = ((int (*)(void *))VT_FN(&this->mobile.container.item, VT_GET_DIRECTION))(&this->mobile.container.item) & 7;
+		targetLoc.x = CEntity_GetLocation((CEntity *)&this->mobile.container.item)->x + dirOffX[dir];
+		targetLoc.y = CEntity_GetLocation((CEntity *)&this->mobile.container.item)->y + dirOffY[dir];
+		targetLoc.z = CEntity_GetLocation((CEntity *)&this->mobile.container.item)->z;
+
+		if (!CBlockManager_IsValidCoord(&g_SpatialGrid, (int)(int16_t)targetLoc.x, (int)(int16_t)targetLoc.y))
+			break;
+
+		blockIdx = CBlockManager_GetBlockIndexFromLoc(&g_SpatialGrid, &targetLoc, 0);
+		if (blockIdx < 0)
+			break;
+
+		cur = g_SpatialGrid.cells[blockIdx].itemHead;
+		while (cur != NULL) {
+			if (((int (*)(void *))VT_FN(cur, VT_GET_FLAGS))(cur) & 0x20000000) {
+				if ((int16_t)CEntity_GetLocation((CEntity *)cur)->x == (int16_t)targetLoc.x &&
+				        (int16_t)CEntity_GetLocation((CEntity *)cur)->y == (int16_t)targetLoc.y &&
+				        (int16_t)CEntity_GetLocation((CEntity *)cur)->z >= (int16_t)targetLoc.z - 8 &&
+				        (int16_t)CEntity_GetLocation((CEntity *)cur)->z <= (int16_t)targetLoc.z + 8) {
+					CPlayer_SystemMessage(this, "Opening door...");
+					DispatchDoubleClick(this, cur, 0);
+				}
+			}
+			cur = cur->spatialNext;
+		}
+		break;
+	}
+	case 0x59:
+		LastSpell(this);
+		break;
+	case 0x5C: {
+		// OpenClose / SetCombatBytes (0x00447C40): parses "%d %d %d",
+		// sets combatBytes at offsets 0x33D, 0x33E, 0x33F
+		int combatByte2, combatByte3, combatByte4;
+		sscanf(text, "%d %d %d", &combatByte2, &combatByte3, &combatByte4);
+		this->mobile.combatByte2 = (uint8_t)combatByte2;
+		this->mobile.combatByte3 = (uint8_t)combatByte3;
+		this->mobile.combatByte4 = (uint8_t)combatByte4;
+		break;
+	}
+	case 0xC7: {
+		// 0x00447E2E - BowSalute
+		uint8_t animBuf[16];
+
+		// Body type check: 0x190, 0x191, or 0x3DB
+		if ((CEntity_GetBodyType(&this->mobile.container.item) & 0xFFFF) != 0x190 && (CEntity_GetBodyType(&this->mobile.container.item) & 0xFFFF) != 0x191 &&
+		        (CEntity_GetBodyType(&this->mobile.container.item) & 0xFFFF) != 0x3DB)
+			break;
+
+		// Check "bow"
+		if (strcmp(text, "bow") == 0 && this->mobile.equipment[25] == NULL) {
+			PacketManager_MakePacket_ANIM(animBuf, this->mobile.container.item.serial, 0x20, 5, 1, 0, 0, 1);
+			BroadcastToNearby(animBuf, &this->mobile.container.item.resourceEntity.entity.location, 0x14);
+		} else if (strcmp(text, "salute") == 0 && this->mobile.equipment[25] == NULL) {
+			PacketManager_MakePacket_ANIM(animBuf, this->mobile.container.item.serial, 0x21, 5, 1, 0, 0, 1);
+			BroadcastToNearby(animBuf, &this->mobile.container.item.resourceEntity.entity.location, 0x14);
+		}
+		break;
+	}
+	default:
+		// All other subtypes are NOP in the binary (return 1)
+		break;
+	}
+}
+
+---
+// packet_handler.c lines 4475-4568:
+	if (serial != 0xEDEDEDED)
+		return;
+
+	switch (subtype) {
+	case 0x02: {
+		// Region music query (0x00496524).
+		// Demo regions have empty music lists so no packets are actually sent.
+		if (!CPlayer_IsLoaded(this))
+			break;
+		if (!CWorld_LookupItemResource((uint16_t)param))
+			break;
+		CResourceEntity_SendMusicToPlayer((CItem *)&g_ResEntitySlots[param], this, (uint16_t)param);
+		break;
+	}
+	case 0x03:
+		// Resource type query (0x004965A6) - GM editing tool.
+		if (!CPlayer_IsLoaded(this))
+			break;
+		CResourceTypeManager_SendAll((CItem *)this);
+		break;
+	case 0x04: {
+		// Status request (0x004965C5) - send MOBILESTAT (0x11) for target entity.
+		CMobile *mob;
+		CItem *entity;
+		uint8_t extended;
+
+		extended = CPlayer_IsEditing(this) ? 1 : 0;
+
+		if (param != this->mobile.container.item.serial)
+			CPlayer_SetLastTarget(this, param);
+
+		entity = CWorld_FindEntityInRange(g_World, &this->mobile.container.item.resourceEntity.entity, param, 18);
+		if (entity == NULL)
+			break;
+
+		mob = (CMobile *)entity;
+
+		// Extended stats if editing OR viewing own character
+		if (!extended && entity->serial == this->mobile.container.item.serial)
+			extended = 1;
+
+		SendStatusToPlayer(mob, this, this->mobile.container.item.serial, extended);
+		break;
+	}
+	case 0x05: {
+		// Full skill list (0x004966EA)
+		// MODIFIED: Extended format for 1.26.2+ clients.
+		uint8_t obuf[0x820];
+		int numSkills;
+
+		numSkills = CSkillManager_GetMaxSkills(&g_SkillManager);
+		if (Version_GetConnVer(this->usersock, CLIENT_12602) >= CLIENT_12602) {
+			PacketManager_MakePacket_SKILLS_Ext(obuf, numSkills, (CItem *)this);
+		} else {
+			PacketManager_MakePacket_SKILLS(obuf, numSkills, (CItem *)this);
+		}
+		SendToClient((CItem *)this, obuf, -1);
+		break;
+	}
+	case 0x06: {
+		// Single skill update (0x0049669F)
+		// MODIFIED: Extended format for 1.26.2+ clients.
+		uint8_t obuf[0x41C];
+		int ver06 = Version_GetConnVer(this->usersock, CLIENT_12602);
+
+		if (param >= (uint32_t)CSkillManager_GetMaxSkills(&g_SkillManager))
+			break;
+		{
+			uint16_t skillValue = (uint16_t)CMobile_GetSkillValue((CMobile *)this, (int8_t)param, 0);
+			if (ver06 >= CLIENT_12602) {
+				uint16_t baseSkill = (uint16_t)CMobile_GetTotalSkill((CMobile *)this, (int8_t)param);
+				PacketManager_MakePacket_SKILLS_SINGLE_Ext(obuf, (uint16_t)param, skillValue, baseSkill, feat(FEAT_SKILL_LOCK) ? this->skillLocks[param] : 0);
+			} else {
+				PacketManager_MakePacket_SKILLS_SINGLE(obuf, (uint16_t)param, skillValue);
+			}
+		}
+		SendToClient((CItem *)this, obuf, -1);
+		break;
+	}
+	case 0xFD: {
+		// Resource node query (0x00496657)
+		CItem *entity;
+		if (!CPlayer_IsLoaded(this))
+			break;
+		entity = CWorld_FindEntityInRange(g_World, &this->mobile.container.item.resourceEntity.entity, param, 18);
+		if (entity == NULL)
+			break;
+		SendEntityResourceNodes(entity, (CItem *)this, CMobile_GetSerial((CMobile *)this), param);
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+---
+// packet_handler.c lines 5431-5526:
+	off = 0;
+	GetByte(buf, &off, &subCmd);
+
+	switch (subCmd & 0xFF) {
+	case 3: {
+		// Request post body
+		GetDWord(buf, &off, &boardSerial);
+		GetDWord(buf, &off, &postSerial);
+
+		board = CWorld_FindEntityInRange(g_World, (CEntity *)this, boardSerial, 0x12);
+		post = CWorld_FindEntityInRange(g_World, (CEntity *)this, postSerial, 0x12);
+
+		if (board != NULL && ((int (*)(void *))VT_FN(board, VT_CHECK_DC))(board) && post != NULL) {
+			CBulletinBoard_SendPostBody((CBulletinBoard *)board, this, post);
+		}
+		break;
+	}
+
+	case 4: {
+		// Request board summary
+		GetDWord(buf, &off, &boardSerial);
+		GetDWord(buf, &off, &postSerial);
+
+		board = CWorld_FindEntityInRange(g_World, (CEntity *)this, boardSerial, 0x12);
+		post = CWorld_FindEntityInRange(g_World, (CEntity *)this, postSerial, 0x12);
+
+		if (board != NULL && ((int (*)(void *))VT_FN(board, VT_CHECK_DC))(board) && post != NULL) {
+			CBulletinBoard_SendBoardSummary((CBulletinBoard *)board, this, post);
+		}
+		break;
+	}
+
+	case 5: {
+		// Post new message
+		GetDWord(buf, &off, &boardSerial);
+		GetDWord(buf, &off, &replySerial);
+
+		// Read subject
+		// FIXED: binary uses strcpy (0x00497CE3) - overflow if tempByte > 0x4F
+		GetByte(buf, &off, &tempByte);
+		GetString(buf, &off, &tempStr, tempByte & 0xFF);
+		strncpy(subject, tempStr, sizeof(subject) - 1);
+		subject[sizeof(subject) - 1] = '\0';
+
+		// Read lines
+		// FIXED: binary allocates tempByte bytes (0x00497D6C) then strcpy
+		// (0x00497D90) - heap overflow if string lacks NUL within allocation
+		GetByte(buf, &off, &numLines);
+		for (i = 0; i < (numLines & 0xFF); i++) {
+			GetByte(buf, &off, &tempByte);
+			GetString(buf, &off, &tempStr, tempByte & 0xFF);
+			lines[i] = (uintptr_t)malloc((tempByte & 0xFF) + 1);
+			strncpy((char *)lines[i], tempStr, tempByte & 0xFF);
+			((char *)lines[i])[tempByte & 0xFF] = '\0';
+		}
+
+		if (g_BBoardBroadcastMode == 0 && boardSerial != 0) {
+			board = CWorld_FindEntityInRange(g_World, (CEntity *)this, boardSerial, 0x12);
+			post = CWorld_FindEntityInRange(g_World, (CEntity *)this, replySerial, 0x12);
+
+			if (board != NULL && ((int (*)(void *))VT_FN(board, VT_CHECK_DC))(board)) {
+				CBulletinBoard_PostMessage((CBulletinBoard *)board, this, post, subject, numLines, lines);
+			}
+		} else if (boardSerial == 0 && this != NULL && CPlayer_IsEditing(this)) {
+			BBoard_BroadcastWrapper(buf);
+		} else if (g_BBoardBroadcastMode != 0) {
+			for (bb = g_BBoardHead; bb != NULL; bb = bb->bbNext) {
+				CBulletinBoard_PostMessage(bb, NULL, NULL, subject, numLines, lines);
+			}
+		}
+
+		for (i = 0; i < (numLines & 0xFF); i++) {
+			free((void *)lines[i]);
+		}
+		break;
+	}
+
+	case 6: {
+		// Remove post
+		GetDWord(buf, &off, &boardSerial);
+		GetDWord(buf, &off, &postSerial);
+
+		board = CWorld_FindEntityInRange(g_World, (CEntity *)this, boardSerial, 0x12);
+		post = CWorld_FindEntityInRange(g_World, (CEntity *)this, postSerial, 0x12);
+
+		if (board == NULL || post == NULL)
+			break;
+
+		CBulletinBoard_RemovePost((CBulletinBoard *)board, post, (CMobile *)this);
+		break;
+	}
+
+	default:
+		break;
+	}
+}
+
+---
+// packet_handler.c lines 6049-6053:
+ * 0x0049D19E - DoHandlePacket_Player
+ *
+ * Post-login packet dispatcher. Routes packet type to handler function.
+ * Binary has 48-entry switch (types 0x02-0xB1, indexed by type-2).
+ * Default falls through to GM switch if PlayerIsEditing.
+
+---
+// packet_handler.c lines 6057-6270:
+void
+DoHandlePacket_Player(CPlayer *this, int type, uint8_t *buf)
+{
+	switch (type) {
+	case PacketType_REQ_MOVE:
+		HandlePacket_REQ_MOVE(this, buf);
+		break;
+	case PacketType_SPEECH:
+		HandlePacket_SPEECH(this, buf);
+		break;
+	case PacketType_GODMODE_TOGGLE:
+		HandlePacket_GODMODE_TOGGLE(this, buf);
+		break;
+	case PacketType_ATTACK:
+		HandlePacket_ATTACK(this, buf);
+		break;
+	case PacketType_REQ_OBJUSE:
+		HandlePacket_REQ_OBJUSE(this, buf);
+		break;
+	case PacketType_REQ_GETOBJ:
+		HandlePacket_REQ_GETOBJ(this, buf);
+		break;
+	case PacketType_REQ_DROPOBJ:
+		HandlePacket_REQ_DROPOBJ(this, buf);
+		break;
+	case PacketType_REQ_LOOK:
+		HandlePacket_REQ_LOOK(this, buf);
+		break;
+	case PacketType_GODCOMMAND:
+		HandlePacket_GODCOMMAND(this, buf);
+		break;
+	case PacketType_REQ_OBJEQUIP:
+		HandlePacket_REQ_OBJEQUIP(this, buf);
+		break;
+	case PacketType_OK_MOVE:
+		HandlePacket_OK_MOVE(this, buf);
+		break;
+	case PacketType_DEATH:
+		HandlePacket_DEATH(this, buf);
+		break;
+	case PacketType_CLIENTQUERY:
+		HandlePacket_CLIENTQUERY(this, buf);
+		break;
+	case PacketType_MOVEOBJECT:
+		HandlePacket_MOVEOBJECT(this, buf);
+		break;
+	case PacketType_GROUPS:
+		HandlePacket_GROUPS(this, buf);
+		break;
+	case PacketType_OFFERACCEPT:
+		HandlePacket_OFFERACCEPT(this, buf);
+		break;
+	case PacketType_CHECK_VER:
+		HandlePacket_CHECK_VER(this, buf);
+		break;
+	case PacketType_POSTMSG:
+		HandlePacket_POSTMSG(this, buf);
+		break;
+	case PacketType_MAP_COMMAND:
+		HandlePacket_MAP_COMMAND(this, buf);
+		break;
+	case PacketType_BOOKPAGE:
+		HandlePacket_BOOKPAGE(this, buf);
+		break;
+	case PacketType_FRIENDS:
+		HandlePacket_FRIENDS(this, buf);
+		break;
+	case PacketType_KEY_USE:
+		HandlePacket_KEY_USE(this, buf);
+		break;
+	case PacketType_TARGET:
+		HandlePacket_TARGET(this, buf);
+		break;
+	case PacketType_TRADE:
+		HandlePacket_TRADE(this, buf);
+		break;
+	case PacketType_BBOARD:
+		HandlePacket_BBOARD(this, buf);
+		break;
+	case PacketType_COMBAT:
+		HandlePacket_COMBAT(this, buf);
+		break;
+	case PacketType_PING:
+		if (this != NULL)
+			HandlePacket_PING(this, buf);
+		break;
+	case PacketType_RENAME_MOB:
+		HandlePacket_RENAME_MOB(this, buf);
+		break;
+	case PacketType_ResourceQuery:
+		HandlePacket_ResourceQuery(this, buf);
+		break;
+	case PacketType_PICKEDOBJ:
+		HandlePacket_PICKEDOBJ(this, buf);
+		break;
+	case PacketType_GodViewQuery:
+		HandlePacket_GodViewQuery(this, buf);
+		break;
+	case PacketType_SendResources:
+		HandlePacket_SendResources(this, buf);
+		break;
+	case PacketType_TriggerEdit:
+		HandlePacket_TriggerEdit(this, buf);
+		break;
+	case PacketType_POSTLOGIN:
+		HandlePacket_POSTLOGIN_Player(this, buf);
+		break;
+	case PacketType_BOOKHDR:
+		HandlePacket_BOOKHDR(this, buf);
+		break;
+	case PacketType_HUEPICKER:
+		HandlePacket_HUEPICKER(this, buf);
+		break;
+	case PacketType_GameCentMon:
+		HandlePacket_GameCentMon(this, buf);
+		break;
+	case PacketType_MOBNAME:
+		HandlePacket_MOBNAME(this, buf);
+		break;
+	case PacketType_TEXT_ENTRY:
+		HandlePacket_TEXT_ENTRY(this, buf);
+		break;
+	case PacketType_REQUEST_ASSIST:
+		HandlePacket_REQUEST_ASSIST(this, buf);
+		break;
+	case PacketType_SHOP_OFFER:
+		HandlePacket_SHOP_OFFER(this, buf);
+		break;
+	case PacketType_HARDWARE_INFO:
+		HandlePacket_HARDWARE_INFO(this, buf);
+		break;
+	case PacketType_REQ_TIP:
+		HandlePacket_REQ_TIP(this, buf);
+		break;
+	case PacketType_STRING_RESPONSE:
+		HandlePacket_STRING_RESPONSE(this, buf);
+		break;
+	case PacketType_SPEECH_UNICODE:
+		HandlePacket_SPEECH_UNICODE(this, buf);
+		break;
+	case PacketType_GumpMenuSelection:
+		HandlePacket_GumpMenuSelection(this, buf);
+		break;
+	case PacketType_SKILLS:
+		if (feat(FEAT_SKILL_LOCK))
+			HandlePacket_SKILLOCK(this, buf);
+		break;
+	default:
+		if (this->pflags & PlayerIsEditing) {
+			switch (type) {
+			case PacketType_EDIT:
+				HandlePacket_EDIT(this, buf);
+				break;
+			case PacketType_TILEDATA:
+				HandlePacket_TILEDATA(this, buf);
+				break;
+			case PacketType_TEMPLATEDATA:
+				HandlePacket_TEMPLATEDATA(this, buf);
+				break;
+			case PacketType_ELEVCHANGE:
+				HandlePacket_ELEVCHANGE(this, buf);
+				break;
+			case PacketType_NPCCONVO_DATA:
+				HandlePacket_NPCCONVO_DATA(this, buf);
+				break;
+			case PacketType_DESTROY_OBJECT:
+				HandlePacket_DESTROY_OBJECT(this, buf);
+				break;
+			case PacketType_AddResource:
+				HandlePacket_AddResource(this, buf);
+				break;
+			case PacketType_RESOURCETILEDATA:
+				HandlePacket_RESOURCETILEDATA(this, buf);
+				break;
+			case PacketType_NEW_ART:
+				HandlePacket_NEW_ART(this, buf);
+				break;
+			case PacketType_NEW_TERR:
+				HandlePacket_NEW_TERR(this, buf);
+				break;
+			case PacketType_NEW_ANIM:
+				HandlePacket_NEW_ANIM(this, buf);
+				break;
+			case PacketType_NEW_HUES:
+				HandlePacket_NEW_HUES(this, buf);
+				break;
+			case PacketType_DESTROY_ART:
+				HandlePacket_DESTROY_ART(this, buf);
+				break;
+			case PacketType_NEW_REGION:
+				HandlePacket_NEW_REGION(this, buf);
+				break;
+			case PacketType_DESTROY_STATIC:
+				HandlePacket_DESTROY_STATIC(this, buf);
+				break;
+			case PacketType_MOVESTATIC:
+				HandlePacket_MOVESTATIC(this, buf);
+				break;
+			case PacketType_SIMPED:
+				HandlePacket_SIMPED(this, buf);
+				break;
+			case PacketType_RequestAssistance:
+				HandlePacket_RequestAssistance(this, buf);
+				break;
+			case PacketType_GMSingle:
+				HandlePacket_GMSingle(this, buf);
+				break;
+			default:
+				return;
+			}
+		}
+		break;
+	}
+}
+
+---
+// packet_handler.c lines 7289-7697:
+		if (switchVal > 0x0A)
+			goto epilogue;
+
+		switch (switchVal) {
+		case 10: {
+			int32_t delIdx;
+
+			for (delIdx = 0; delIdx < (int)(connIndex & 0xFFFF); delIdx++) {
+				int32_t delSer;
+				CItem *delEnt;
+
+				delSer = ReadInt32LE(&readCur);
+				delEnt = CWorld_FindBySerial(g_World, delSer);
+				if (delEnt != NULL) {
+					TriggerEdit_DeleteEntity(delEnt);
+				}
+			}
+			return;
+		}
+
+		case 9:
+			Script_callback(entitySerial, 1, connIndex & 0xFFFF);
+			return;
+
+		case 8: {
+			char *tagSearchStr;
+			int32_t tagFoundCount;
+			int32_t tagRemaining;
+			int32_t iterIdx;
+			CItem *tagEntity;
+
+			tagSearchStr = readCur + 4;
+			readCur = writeCur;
+
+			// Write entity serial
+			WriteInt32LE(&readCur, entitySerial);
+
+			// Write connIndex
+			WriteInt32LE(&readCur, connIndex & 0xFFFF);
+
+			writeCur = readCur;
+
+			tagFoundCount = 0;
+			tagRemaining = 0x1F40;
+
+			// Scan all hash buckets for matching entities
+			for (iterIdx = 0; iterIdx < 0x10000; iterIdx++) {
+				tagEntity = g_World->hashTable[iterIdx];
+
+				while (tagEntity != NULL) {
+					if (!CItem_HasTagDefs(tagEntity))
+						goto next_tag_entity;
+
+					// Construct CVector and fill with tag defs
+					{
+						char tagListTypeBuf[0x14254 - 0x14138];
+						CVector tmpTagList;
+						TagNode **tagIter;
+						TagNode *tagDefNode;
+
+						CVector_Constructor(&tmpTagList, tagListTypeBuf);
+
+						CItem_GetTagDefListRaw(tagEntity, &tmpTagList);
+
+						tagIter = (TagNode **)tmpTagList.begin;
+						while (tagIter != (TagNode **)tmpTagList.end) {
+							tagDefNode = *tagIter;
+
+							// Check type == 1
+							if ((int)tagDefNode->type != 1)
+								goto next_tag_iter;
+
+							// Check remaining capacity
+							if (tagRemaining <= 0)
+								goto next_tag_iter;
+
+							// Check name prefix "link"
+							{
+								const char *tagName = tagDefNode->name;
+								if (strncasecmp(tagName, "link", 4) == 0)
+									goto next_tag_iter;
+							}
+
+							// Get value string
+							{
+								const char *valStr;
+								void *valObj = (void *)tagDefNode->value;
+								valStr = TriggerEdit_CString_GetCStr(valObj);
+
+								// Filter by search string if connIndex non-zero
+								if ((connIndex & 0xFFFF) != 0) {
+									if (strcmp(valStr, tagSearchStr) != 0)
+										goto next_tag_iter;
+								}
+
+								// Write entity serial
+								readCur = writeCur;
+								WriteInt32LE(&readCur, (int32_t)tagEntity->serial);
+								writeCur = readCur;
+
+								// Copy up to 4 bytes of value string into output
+								{
+									int cpIdx;
+									for (cpIdx = 0; cpIdx < 4; cpIdx++) {
+										*(writeCur + cpIdx) = *(valStr + cpIdx);
+										if ((int8_t)*(valStr + cpIdx) == 0)
+											break;
+									}
+								}
+								writeCur += 4;
+
+								tagRemaining -= 8;
+								tagFoundCount++;
+
+								// If connIndex was 0, stop after first match
+								if ((connIndex & 0xFFFF) == 0)
+									goto next_tag_iter;
+							}
+
+next_tag_iter:
+							tagIter++;
+						}
+
+						CVector_Destructor(&tmpTagList);
+					}
+
+next_tag_entity:
+					tagEntity = tagEntity->hashNext;
+				}
+			}
+
+			connIndex = (uint16_t)tagFoundCount;
+			goto epilogue;
+		}
+
+		case 7: {
+			char *opData = readCur + 4;
+			TriggerEdit_Op546F(opData);
+			return;
+		}
+
+		case 5: {
+			char *opData = readCur + 4;
+			TriggerEdit_SetStringProp(entity, opData);
+			return;
+		}
+
+		case 4: {
+			char *varData = readCur + 4;
+			int32_t varSubType = connIndex & 0xFFFF;
+			char nameBuf[128];
+			char *varCur = varData;
+
+			// Check if first byte is non-zero (has prefix name)
+			if ((int8_t)*varCur != 0) {
+				strcpy(nameBuf, varCur);
+				varCur += strlen(varCur) + 1;
+				TriggerEdit_SetStringProp(entity, nameBuf);
+			} else {
+				varCur++;
+			}
+
+			// Copy value name
+			strcpy(nameBuf, varCur);
+			varCur += strlen(varCur) + 1;
+
+			// Inner switch on varSubType (0-4)
+			if (varSubType > 4) {
+				// default case - fall through
+			} else {
+				switch (varSubType) {
+				case 2: {
+					int32_t locValX, locValY, locValZ;
+					char *locCur = varCur;
+					CLocation varLoc;
+
+					locValX = ReadInt32LE(&locCur);
+					locValY = ReadInt32LE(&locCur);
+					locValZ = ReadInt32LE(&locCur);
+
+					CLocation_Init(&varLoc);
+					CLocation_Set(&varLoc, (int16_t)locValX, (int16_t)locValY, (int16_t)locValZ);
+
+					CEntity_SetObjVar(entity, nameBuf, 3, (uintptr_t)&varLoc);
+					break;
+				}
+				case 0: {
+					int32_t intVal;
+					char *intCur = varCur;
+
+					intVal = ReadInt32LE(&intCur);
+					CEntity_SetObjVar(entity, nameBuf, 0, (uint32_t)intVal);
+					break;
+				}
+				case 4: {
+					int32_t objVal;
+					char *objCur = varCur;
+
+					objVal = ReadInt32LE(&objCur);
+					CEntity_SetObjVar(entity, nameBuf, 4, (uint32_t)objVal);
+					break;
+				}
+				case 1: {
+					CString _v, _n;
+					CString_Constructor(&_v, varCur);
+					CString_Constructor(&_n, nameBuf);
+					ObjVar_SetStr(entity, &_n, 1, (uintptr_t)&_v);
+					CString_Destructor(&_v);
+					break;
+				}
+				case 3:
+					// fall through to default
+					break;
+				}
+			}
+
+			if ((mode & 0xFF) == 7) {
+				uint16_t cpLen = dataLen & 0xFFFF;
+				memcpy(writeCur, dataSaved, cpLen);
+				writeCur += cpLen;
+				goto epilogue;
+			}
+			return;
+		}
+
+		case 2: {
+			char *opData = readCur + 4;
+			TriggerEdit_Op545E(entity, opData);
+			return;
+		}
+
+		case 1: {
+			char *scriptName = readCur + 4;
+			const char *attachResult;
+
+			attachResult = entity != NULL ? Entity_AttachScript(entity, scriptName, 1) : "Entity not found";
+
+			readCur = writeCur;
+			WriteInt32LE(&readCur, entitySerial);
+			writeCur = readCur;
+
+			if (attachResult != NULL) {
+				strcpy(writeCur, attachResult);
+				writeCur += strlen(attachResult) + 1;
+			}
+			goto epilogue;
+		}
+
+		case 0: {
+			int32_t scriptCount;
+			int32_t tagCount;
+
+			readCur = writeCur;
+
+			// Write entity serial
+			WriteInt32LE(&readCur, entitySerial);
+
+			// Write entity body type
+			{
+				int32_t bt = CEntity_GetBodyType(entity) & 0xFFFF;
+				WriteInt32LE(&readCur, bt);
+			}
+
+			writeCur = readCur + 8; // advance past serial+bt
+
+			// Enumerate scripts
+			scriptCount = 0;
+			if (CItem_HasScripts(entity)) {
+				CVector scriptList;
+				char scriptTypeFlag[0x14268 - 0x14224]; // padding
+				void **scriptIter;
+
+				CVector_Constructor(&scriptList, scriptTypeFlag);
+				CItem_GetScriptListRaw(entity, &scriptList);
+
+				scriptIter = (void **)scriptList.begin;
+				while (scriptIter != (void **)scriptList.end) {
+					void *scriptEntry = *scriptIter;
+					// Get script name: *(*scriptEntry)
+					const char *sName = *(const char **)*(void **)scriptEntry;
+					uint16_t nameLen = (uint16_t)(strlen(sName) + 1);
+					dataLen = nameLen;
+
+					// Copy name to write cursor
+					strcpy(writeCur, sName);
+					writeCur += nameLen;
+
+					scriptCount++;
+					scriptIter++;
+				}
+
+				CVector_Destructor(&scriptList);
+			}
+
+			WriteInt32LE(&readCur, scriptCount);
+
+			// Enumerate tag definitions
+			tagCount = 0;
+			if (CItem_HasTagDefs(entity)) {
+				CVector tagDefList;
+				char tagDefTypeFlag[0x1426c - 0x1423c]; // padding
+				TagNode **tagDefIter;
+
+				CVector_Constructor(&tagDefList, tagDefTypeFlag);
+				CItem_GetTagDefListRaw(entity, &tagDefList);
+
+				tagDefIter = (TagNode **)tagDefList.begin;
+				while (tagDefIter != (TagNode **)tagDefList.end) {
+					TagNode *tagDefEntry = *tagDefIter;
+					const char *tdName;
+					uint16_t tdNameLen;
+
+					// Get tag name
+					tdName = tagDefEntry->name;
+					tdNameLen = (uint16_t)(strlen(tdName) + 1);
+					dataLen = tdNameLen;
+
+					// Copy name to write cursor
+					strcpy(writeCur, tdName);
+					writeCur += tdNameLen;
+
+					// Write value after name based on type
+					{
+						char *tagWritePos = writeCur;
+						int tagType = (int)tagDefEntry->type;
+
+						switch (tagType) {
+						case 0: {
+							// Type 0: write 0, then int32 value
+							WriteInt32LE(&tagWritePos, 0);
+							int32_t intVal = (int32_t)tagDefEntry->value;
+							WriteInt32LE(&tagWritePos, intVal);
+							writeCur = tagWritePos;
+							break;
+						}
+						case 4: {
+							// Type 4: write 4, then int32 value
+							WriteInt32LE(&tagWritePos, 4);
+							int32_t intVal = (int32_t)tagDefEntry->value;
+							WriteInt32LE(&tagWritePos, intVal);
+							writeCur = tagWritePos;
+							break;
+						}
+						case 1: {
+							// Type 1: write 1, then string value
+							const char *strVal;
+							void *strObj = (void *)tagDefEntry->value;
+							uint16_t strLen;
+
+							WriteInt32LE(&tagWritePos, 1);
+							writeCur = tagWritePos;
+
+							strVal = TriggerEdit_CString_GetCStr(strObj);
+							strLen = (uint16_t)(strlen(strVal) + 1);
+							dataLen = strLen;
+
+							strcpy(writeCur, strVal);
+							writeCur += strLen;
+							break;
+						}
+						case 3: {
+							// Type 3: write 2, then 3 int16 values (location)
+							CLocation *loc = (CLocation *)tagDefEntry->value;
+
+							WriteInt32LE(&tagWritePos, 2);
+
+							// Write x
+							{
+								int32_t val = (int16_t)loc->x;
+								WriteInt32LE(&tagWritePos, val);
+							}
+							// Write y
+							{
+								int32_t val = (int16_t)loc->y;
+								WriteInt32LE(&tagWritePos, val);
+							}
+							// Write z
+							{
+								int32_t val = loc->z;
+								WriteInt32LE(&tagWritePos, val);
+							}
+
+							writeCur = tagWritePos;
+							break;
+						}
+						default: {
+							// Default: write 3
+							WriteInt32LE(&tagWritePos, 3);
+							writeCur = tagWritePos;
+							break;
+						}
+						}
+					}
+
+					tagCount++;
+					tagDefIter++;
+				}
+
+				CVector_Destructor(&tagDefList);
+			}
+
+			WriteInt32LE(&readCur, tagCount);
+			goto epilogue;
+		}
+
+		default:
+			return;
+		}
+	}
+
+---
+// packet_handler.c lines 8058-8095:
+
+	doorType = CWorld_GetItemLayer(door->resourceEntity.entity.bodyType) & 0xFF;
+
+	switch (doorType) {
+	case 0:
+		CLocation_IncrY(&loc);
+		CLocation_DecrX(&loc);
+		break;
+	case 1:
+		CLocation_IncrY(&loc);
+		CLocation_IncrX(&loc);
+		break;
+	case 2:
+		CLocation_DecrX(&loc);
+		break;
+	case 3:
+		CLocation_DecrY(&loc);
+		CLocation_IncrX(&loc);
+		break;
+	case 4:
+		CLocation_IncrY(&loc);
+		CLocation_IncrX(&loc);
+		break;
+	case 5:
+		CLocation_DecrY(&loc);
+		CLocation_IncrX(&loc);
+		break;
+	case 6:
+		CLocation_IncrY(&loc);
+		CLocation_DecrX(&loc);
+		break;
+	case 7:
+		CLocation_DecrY(&loc);
+		break;
+	default:
+		break;
+	}
+
+
+---
+// packet_handler.c lines 8155-8192:
+
+	doorType = CItem_GetLayerThiscall(door) & 0xFF;
+
+	switch (doorType) {
+	case 0:
+		CLocation_DecrY(&loc);
+		CLocation_IncrX(&loc);
+		break;
+	case 1:
+		CLocation_DecrY(&loc);
+		CLocation_DecrX(&loc);
+		break;
+	case 2:
+		CLocation_IncrX(&loc);
+		break;
+	case 3:
+		CLocation_IncrY(&loc);
+		CLocation_DecrX(&loc);
+		break;
+	case 4:
+		CLocation_DecrY(&loc);
+		CLocation_DecrX(&loc);
+		break;
+	case 5:
+		CLocation_IncrY(&loc);
+		CLocation_DecrX(&loc);
+		break;
+	case 6:
+		CLocation_DecrY(&loc);
+		CLocation_IncrX(&loc);
+		break;
+	case 7:
+		CLocation_IncrY(&loc);
+		break;
+	default:
+		break;
+	}
+
+
+=== packet_manager.h ===
+#ifndef PACKET_MANAGER_H_
+#define PACKET_MANAGER_H_
+
+#include <stdint.h>
+
+__extension__ typedef struct CContainer CContainer;
+__extension__ typedef struct CItem CItem;
+__extension__ typedef struct CList CList;
+__extension__ typedef struct CLocation CLocation;
+__extension__ typedef struct CMobile CMobile;
+__extension__ typedef struct CPlayer CPlayer;
+__extension__ typedef struct CRegion CRegion;
+__extension__ typedef struct CResourceNode CResourceNode;
+struct CItem;
+struct CResourceNode;
+struct CList;
+struct CResList;
+
+/*
+ * One row of an OBJPICKER packet (8 bytes on 32-bit).
+ */
+typedef struct {
+	uint16_t typeId;
+	uint16_t hue;
+#if __SIZEOF_POINTER__ == 8
+	uint32_t _pad64; // 64-bit alignment pad
+#endif
+	char *name;
+} ObjPickerEntry;
+
+/*
+ * One vendor sell-list row emitted inside PacketType_SHOP_SELL
+ * (16 bytes on 32-bit).
+ */
+typedef struct {
+	uint32_t serial;   // 0x00
+	uint16_t bodyType; // 0x04
+	uint16_t color;    // 0x06
+	uint16_t amount;   // 0x08
+	uint16_t price;    // 0x0A
+#if __SIZEOF_POINTER__ == 8
+	uint32_t _pad64;   // 64-bit alignment pad
+#endif
+	char *name;        // 0x0C
+} CVendorSellEntry;
+
+/*
+ * Outbound packet opcodes assembled by PacketManager_MakePacket_* helpers.
+ * Entries commented client+server also appear in packet_handler.h.
+ */
+enum {
+	PacketType_MOBILESTAT = 0x11,
+	PacketType_FOLLOW = 0x15,
+	// PacketType_MOVE = 0x1A, // client+server
+	PacketType_LOGIN_CONFIRM = 0x1B,
+	PacketType_TEXT = 0x1C,
+	PacketType_ZMOVE = 0x20,
+	PacketType_BLOCKED_MOVE = 0x21,
+	// PacketType_OK_MOVE = 0x22, // client+server
+	// PacketType_OBJMOVE = 0x23, // client+server
+	PacketType_OPEN_GUMP = 0x24,
+	PacketType_OBJ_TO_OBJ = 0x25,
+	PacketType_GETOBJ_FAILED = 0x27,
+	PacketType_DROPOBJ_FAILED = 0x28,
+	PacketType_DROPOBJ_OK = 0x29,
+	PacketType_GODMODE = 0x2B,
+	// PacketType_DEATH = 0x2C, // client+server
+	PacketType_HEALTH = 0x2D,
+	PacketType_EQUIP_ITEM = 0x2E,
+	PacketType_SWING = 0x2F,
+	PacketType_ATTACK_OK = 0x30,
+	PacketType_ATTACK_END = 0x31,
+	PacketType_FOLLOWMOVE = 0x38,
+	// PacketType_GROUPS = 0x39, // client+server
+	PacketType_SKILLS = 0x3A,
+	// PacketType_OFFERACCEPT = 0x3B, // client+server
+	PacketType_MULTI_OBJ_TO_OBJ = 0x3C,
+	PacketType_VERSIONS = 0x3E,
+	PacketType_UPD_OBJCHUNK = 0x3F,
+	PacketType_UPD_TERRCHUNK = 0x40,
+	PacketType_UPD_TILEDATA = 0x41,
+	PacketType_UPD_ART = 0x42,
+	PacketType_UPD_ANIM = 0x43,
+	PacketType_UPD_HUES = 0x44,
+	PacketType_VER_OK = 0x45,
+	PacketType_LIGHTCHANGE = 0x4E,
+	PacketType_SUNLIGHT = 0x4F,
+	PacketType_LOGIN_REJECT = 0x53,
+	PacketType_SOUND = 0x54,
+	PacketType_LOGIN_COMPLETE = 0x55,
+	// PacketType_MAP_COMMAND = 0x56, // client+server
+	PacketType_UPD_REGIONS = 0x57,
+	PacketType_GAMETIME = 0x5B,
+	PacketType_RESTARTVER = 0x5C,
+	PacketType_WEATHERCHANGE = 0x65,
+	// PacketType_BOOKPAGE = 0x66, // client+server
+	// PacketType_FRIENDS = 0x69, // client+server
+	PacketType_FRIENDNOTIFY = 0x6A,
+	// PacketType_TARGET = 0x6C, // client+server
+	PacketType_MUSIC = 0x6D,
+	PacketType_ANIM = 0x6E,
+	// PacketType_TRADE = 0x6F, // client+server
+	PacketType_EFFECT = 0x70,
+	// PacketType_BBOARD = 0x71, // client+server
+	// PacketType_COMBAT = 0x72, // client+server
+	// PacketType_PING = 0x73, // client+server
+	PacketType_SHOP_DATA = 0x74,
+	PacketType_SERVERCHANGE = 0x76,
+	PacketType_NAKED_MOB = 0x77,
+	PacketType_EQUIPPED_MOB = 0x78,
+	PacketType_SEQUENCE = 0x7B,
+	PacketType_OBJPICKER = 0x7C,
+	PacketType_ACCT_LOGIN_OK = 0x81,
+	PacketType_ACCT_LOGIN_FAIL = 0x82,
+	PacketType_CHG_CHAR_RESULT = 0x85,
+	PacketType_ALL_CHARACTERS = 0x86,
+	PacketType_OPEN_PAPERDOLL = 0x88,
+	PacketType_CORPSE_EQ = 0x89,
+	PacketType_DISPLAY_SIGN = 0x8B,
+	PacketType_USER_SERVER = 0x8C,
+	PacketType_OPEN_COURSEGUMP = 0x90,
+	PacketType_UPD_MULTI = 0x92,
+	// PacketType_BOOKHDR = 0x93, // client+server
+	PacketType_UPD_SKILL = 0x94,
+	// PacketType_HUEPICKER = 0x95, // client+server
+	PacketType_PLAYERMOVE = 0x97,
+	// PacketType_MOBNAME = 0x98, // client+server
+	PacketType_TARGET_MULTI = 0x99,
+	// PacketType_TEXT_ENTRY = 0x9A, // client+server
+	PacketType_SHOP_SELL = 0x9E,
+	PacketType_HP_HEALTH = 0xA1,
+	PacketType_MANA_HEALTH = 0xA2,
+	PacketType_FAT_HEALTH = 0xA3,
+	PacketType_WEB_BROWSE = 0xA5,
+	PacketType_MESSAGE = 0xA6,
+	PacketType_BRITANNIA_LIST = 0xA8,
+	PacketType_CITIES_AND_CHARS = 0xA9,
+	PacketType_CURRENT_TARGET = 0xAA,
+	PacketType_STRING_QUERY = 0xAB,
+	PacketType_TEXT_UNICODE = 0xAE,
+	PacketType_DEATH_ANIM = 0xAF,
+	PacketType_GENERIC_GUMP = 0xB0,
+	PacketType_CHAT_MSG = 0xB2,
+	// PacketType_CHAT_TEXT = 0xB3, // client+server
+	PacketType_TARGET_OBJLIST = 0xB4,
+	// PacketType_CHAT_OPEN = 0xB5, // client+server
+	PacketType_HELP_UNICODE_TEXT = 0xB7,
+	// PacketType_CHAR_PROFILE = 0xB8, // client+server
+	PacketType_FEATURES = 0xB9,
+};
+
+extern uint32_t g_HighlightColorTable[];
+
+/*
+ * One shard entry in the BRITANNIA_LIST login packet.
+ */
+__extension__ typedef struct Britannia Britannia;
+struct Britannia {
+	char name[32];
+	uint8_t percentFull;
+	uint8_t timeZone;
+	uint8_t serverIP[4];
+};
+
+extern Britannia g_BritanniaList[];
+
+void PacketManager_MakePacket_GMSingle(
+        uint8_t *buf, uint8_t type, uint32_t serial, uint32_t model, uint16_t x, uint16_t y, uint16_t z, uint32_t hue, uint8_t amount, char *name); // 0x00498771
+void PacketManager_MakePacket_STRING_QUERY(uint8_t *buf, uint32_t serial, uint16_t type, char *question, uint8_t cancel, uint8_t style, uint32_t maxLen, char *title); // 0x0049899F
+uint16_t PacketManager_MakePacket_DEATH_ANIM(uint8_t *buf, uint32_t mobSerial, uint32_t corpseSerial, uint32_t flag); // 0x00498A83
+void PacketManager_MakePacket_SKILLS_NAMES(uint8_t *buf, uint16_t maxSkills); // 0x00498ACB
+void PacketManager_MakePacket_SKILLS(uint8_t *buf, int maxSkills, CItem *player); // 0x00498BCB
+uint16_t PacketManager_MakePacket_SKILLS_SINGLE(uint8_t *buf, uint16_t skillID, uint16_t value); // 0x00498CE3
+void PacketManager_MakePacket_RESTARTVER(uint8_t *buf); // 0x00498D31
+uint16_t PacketManager_MakePacket_CORPSE_EQ(uint8_t *buf, uint32_t serial, uint32_t *equipSlots); // 0x00498D54
+void PacketManager_MakePacket_REVISION(uint8_t *buf, uint32_t serial, char *name, int maxlen); // 0x00498DDF
+uint16_t PacketManager_MakePacket_SUNLIGHT(uint8_t *buf, uint8_t lightLevel); // 0x00498ED9
+uint16_t PacketManager_MakePacket_LIGHTCHANGE(uint8_t *buf, uint32_t serial, uint8_t lightLevel); // 0x00498F6D
+void PacketManager_MakePacket_VER_OK(uint8_t *buf, uint32_t value); // 0x00498FAB
+uint16_t PacketManager_MakePacket_WARMODE(uint8_t *buf, uint8_t flag); // 0x00498FD0
+uint16_t PacketManager_MakePacket_FOLLOWMOVE(uint8_t *buf, uint16_t x, uint16_t y, uint16_t z); // 0x00498FF5
+void PacketManager_MakePacket_GROUPS(uint8_t *buf, uint32_t serial1, uint32_t serial2); // 0x00499072
+uint16_t PacketManager_MakePacket_DESTROY_OBJECT(uint8_t *buf, uint32_t serial); // 0x0049918A
+uint16_t PacketManager_MakePacket_NAKED_MOB(uint8_t *buf, CMobile *mob, uint8_t notoriety); // 0x004991AF
+uint16_t PacketManager_MakePacket_EQUIPPED_MOB(uint8_t *buf, CMobile *mob, uint8_t notoriety); // 0x00499281
+void PacketManager_MakePacket_MOVE(uint8_t *buf, CItem *item); // 0x00499438
+uint16_t PacketManager_MakePacket_ZMOVE(uint8_t *buf, CMobile *mob); // 0x00499679
+uint16_t PacketManager_MakePacket_LOGIN_CONFIRM(uint8_t *buf, CPlayer *player); // 0x0049978E
+uint16_t PacketManager_MakePacket_BLOCKED_MOVE(uint8_t *buf, uint8_t sequence, uint16_t x, uint16_t y, uint8_t direction, uint8_t z); // 0x004998D3
+uint16_t PacketManager_MakePacket_OK_MOVE(uint8_t *buf, uint8_t sequence, uint8_t notoriety); // 0x0049993A
+uint16_t PacketManager_MakePacket_OBJMOVE(uint8_t *buf, uint16_t itemID, uint8_t stackable, uint16_t srcX, uint16_t srcY, uint32_t srcSerial, uint16_t srcNewX, uint16_t srcNewY,
+        uint8_t srcZ, uint32_t dstSerial, uint16_t dstX, uint16_t dstY, uint8_t dstZ); // 0x0049996F
+uint16_t PacketManager_MakePacket_OPEN_GUMP(uint8_t *buf, uint32_t gumpSerial, uint16_t gumpType); // 0x00499A4B
+void PacketManager_MakePacket_MAP_DISPLAY(
+        uint8_t *buf, uint32_t serial, uint16_t gumpId, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, uint16_t width, uint16_t height); // 0x00499A81
+uint16_t PacketManager_MakePacket_TEXT(uint8_t *buf, CItem *entity, CItem *target, uint8_t speechType, const char *text, uint16_t hue, uint16_t font); // 0x00499B20
+void PacketManager_MakePacket_ASCII_SPEECH(uint8_t *buf, uint32_t serial, uint16_t model, char *name, uint8_t speechType, char *text, uint16_t color, uint16_t font); // 0x00499CE2
+uint16_t PacketManager_MakePacket_OBJ_TO_OBJ(uint8_t *buf, CItem *item, CItem *container); // 0x00499DCC
+uint16_t PacketManager_MakePacket_MULTI_OBJ_TO_OBJ(uint8_t *buf, CContainer *cont, int filterMode, int sellMode); // 0x00499EEB
+uint16_t PacketManager_MakePacket_GETOBJ_FAILED(uint8_t *buf, uint8_t reason); // 0x0049A1AC
+uint16_t PacketManager_MakePacket_DROPOBJ_FAILED(uint8_t *buf, uint16_t x, uint16_t y); // 0x0049A1D1
+uint16_t PacketManager_MakePacket_DROPOBJ_OK(uint8_t *buf); // 0x0049A208
+uint16_t PacketManager_MakePacket_DEATHACTION(uint8_t *buf, uint32_t serial); // 0x0049A21D
+uint16_t PacketManager_MakePacket_GODMODE(uint8_t *buf, uint8_t editing); // 0x0049A242
+uint16_t PacketManager_MakePacket_DEATH(uint8_t *buf, uint8_t flag); // 0x0049A267
+uint16_t PacketManager_MakePacket_HEALTH(
+        uint8_t *buf, uint32_t serial, uint16_t maxHp, uint16_t hp, uint16_t maxMana, uint16_t mana, uint16_t maxStamina, uint16_t stamina); // 0x0049A28C
+uint16_t PacketManager_MakePacket_HP_HEALTH(uint8_t *buf, uint32_t serial, uint16_t maxHp, uint16_t hp); // 0x0049A317
+uint16_t PacketManager_MakePacket_MANA_HEALTH(uint8_t *buf, uint32_t serial, uint16_t maxMana, uint16_t mana); // 0x0049A361
+uint16_t PacketManager_MakePacket_FAT_HEALTH(uint8_t *buf, uint32_t serial, uint16_t maxStamina, uint16_t stamina); // 0x0049A3AB
+uint16_t PacketManager_MakePacket_EQUIP_ITEM(uint8_t *buf, CItem *item, CMobile *wearer, uint8_t layer); // 0x0049A3F5
+uint16_t PacketManager_MakePacket_SWING(uint8_t *buf, uint8_t flag, uint32_t attackerSerial, uint32_t defenderSerial); // 0x0049A47E
+uint16_t PacketManager_MakePacket_ATTACK_OK(uint8_t *buf, uint32_t targetSerial); // 0x0049A4C3
+uint16_t PacketManager_MakePacket_ATTACK_END(uint8_t *buf); // 0x0049A4E8
+uint16_t PacketManager_MakePacket_MOBILESTAT(uint8_t *buf, CMobile *mob, uint32_t viewerSerial, uint8_t extended); // 0x0049A4FD
+void MakePacket_RESTYPE_DATA(uint8_t *buf, int typeId); // 0x0049A87D
+void PacketManager_MakePacket_RESOURCETILEDATA(uint8_t *buf, uint32_t serial, uint32_t isLast, uint16_t index, CResourceNode *node); // 0x0049A9B7
+void PacketManager_MakePacket_RESOURCETILEDATA_Region(uint8_t *buf, uint32_t regionIndex, uint32_t mode, uint32_t count, CResourceNode *node); // 0x0049AACB
+void PacketManager_MakePacket_STATIC_DATA(uint8_t *buf, int blockIdx); // 0x0049AC7F
+void PacketManager_MakePacket_UPD_TERRCHUNK(uint8_t *buf, int blockIdx); // 0x0049ADC0
+void PacketManager_MakePacket_TILEDATA(uint8_t *buf, int groupIndex); // 0x0049AE91
+void PacketManager_MakePacket_NEW_ANIMDATA(uint8_t *buf, int groupBase, int mode, uint8_t *groupData); // 0x0049B114
+void PacketManager_MakePacket_HUEDATA(uint8_t *buf, int groupIndex); // 0x0049B161
+void PacketManager_MakePacket_UPD_REGIONS(uint8_t *buf, CRegion *region); // 0x0049B25E
+uint16_t PacketManager_MakePacket_OFFERACCEPT(uint8_t *buf, uint32_t vendorSerial, uint8_t flag); // 0x0049B398
+uint16_t PacketManager_MakePacket_LOGIN_REJECT(uint8_t *buf, uint8_t reason); // 0x0049B3D0
+uint16_t PacketManager_MakePacket_LOGIN_COMPLETE(uint8_t *buf); // 0x0049B3F5
+uint16_t PacketManager_MakePacket_ACCT_LOGIN_OK(uint8_t *buf, uint8_t numCharacters, uint8_t v, char *characterNames, char *characterPasswords); // 0x0049B40A
+uint16_t PacketManager_MakePacket_CHG_CHAR_RESULT(uint8_t *buf, uint8_t reason); // 0x0049B5A0
+uint16_t PacketManager_MakePacket_ALL_CHARACTERS(uint8_t *buf, uint8_t numCharacters, char *characterNames); // 0x0049B5C8
+void PacketManager_MakePacket_MAP_COMMAND(uint8_t *buf, uint32_t serial, uint8_t command, uint8_t arg, uint16_t plotX, uint16_t plotY); // 0x0049B632
+uint16_t PacketManager_MakePacket_SOUND(uint8_t *buf, uint8_t flags, uint16_t soundID, CLocation *location, uint16_t volume); // 0x0049B699
+uint16_t PacketManager_MakePacket_GAMETIME(uint8_t *buf); // 0x0049B71B
+uint16_t PacketManager_MakePacket_WEATHERCHANGE(uint8_t *buf, uint8_t weatherType, uint8_t numEffects, uint8_t temperature); // 0x0049B835
+void PacketManager_MakePacket_FRIENDNOTIFY(uint8_t *buf, int friendIndex, int status); // 0x0049BB16
+uint16_t PacketManager_MakePacket_TARGET(uint8_t *buf, uint8_t targetType, uint32_t cursorID, uint8_t cursorType); // 0x0049BB4B
+uint16_t PacketManager_MakePacket_TARGET_MULTI(uint8_t *buf, uint8_t allowGround, uint32_t deedSerial, uint16_t x, uint16_t y, uint16_t z, uint16_t facing); // 0x0049BBD6
+uint16_t PacketManager_MakePacket_TARGET_OBJLIST(uint8_t *buf, uint8_t allowGround, uint32_t cursorId, uint16_t multiId, uint16_t xOff, uint16_t yOff, CList *list); // 0x0049BC98
+uint16_t PacketManager_MakePacket_MUSIC(uint8_t *buf, uint16_t musicId); // 0x0049BD52
+uint16_t PacketManager_MakePacket_ANIM(
+        uint8_t *buf, uint32_t serial, uint16_t action, uint16_t frameCount, uint16_t repeatCount, uint8_t backward, uint8_t repeat, uint8_t delay); // 0x0049BD78
+void PacketManager_MakePacket_TRADE(uint8_t *buf, uint8_t subtype, uint32_t serial, uint32_t param1, uint32_t param2, const char *name); // 0x0049BE00
+uint16_t PacketManager_MakePacket_EFFECT(uint8_t *buf, uint8_t type, uint32_t srcSerial, uint32_t dstSerial, uint16_t itemID, uint16_t srcX, uint16_t srcY, uint8_t srcZ,
+        uint16_t dstX, uint16_t dstY, uint8_t dstZ, uint8_t speed, uint8_t duration, uint8_t unk1, uint8_t fixedDir, uint8_t explode, uint8_t unk2); // 0x0049BEBF
+uint16_t PacketManager_MakePacket_COMBAT(uint8_t *buf, uint8_t warMode, uint8_t combatByte2, uint8_t combatByte3, uint8_t combatByte4); // 0x0049BFFE
+void PacketManager_MakePacket_SHOP_DATA(uint8_t *buf, CMobile *vendor, CContainer *container, int markupPercent, int filterFlag); // 0x0049C053
+void PacketManager_MakePacket_SHOP_SELL(uint8_t *buf, CMobile *vendor, uint16_t count, CVendorSellEntry *sellEntries); // 0x0049C1FD
+uint16_t PacketManager_MakePacket_SEQUENCE(uint8_t *buf, uint8_t sequence); // 0x0049C341
+void PacketManager_MakePacket_OBJPICKER(uint8_t *buf, uint32_t serial, uint16_t gumpId, char *title, uint8_t count, ObjPickerEntry *entries); // 0x0049C3B2
+uint16_t PacketManager_MakePacket_HUEPICKER(uint8_t *buf, uint32_t serial, uint16_t typeID, uint16_t hue); // 0x0049C540
+uint16_t PacketManager_MakePacket_OPEN_PAPERDOLL(uint8_t *buf, uint32_t serial, char *title, uint8_t flags); // 0x0049C58A
+uint16_t PacketManager_MakePacket_DISPLAY_SIGN(uint8_t *buf, uint32_t serial, uint16_t gumpID, char *title, char *body); // 0x0049C5D4
+uint16_t PacketManager_MakePacket_PLAYERMOVE(uint8_t *buf, uint8_t direction); // 0x0049C688
+uint16_t PacketManager_MakePacket_MOBNAME(uint8_t *buf, CPlayer *viewer, uint32_t serial); // 0x0049C6B0
+void PacketManager_MakePacket_TEXT_ENTRY(uint8_t *buf, uint32_t serial, uint32_t gumpId, uint32_t parentId, char *text); // 0x0049C749
+uint16_t PacketManager_MakePacket_WEB_BROWSE(uint8_t *buf, char *url); // 0x0049C7B4
+uint16_t PacketManager_MakePacket_CURRENT_TARGET(uint8_t *buf, uint32_t serial); // 0x0049CC7D
+void PacketManager_MakePacket_RequestAssistance(uint8_t *buf, int type, int subtype, uint32_t serial, const char *name, const char *title, const char *description); // 0x0049CCA5
+void PacketManager_MakePacket_GUMP_GENERIC(uint8_t *buf, uint32_t serial, int gumpId, int x, int y, CList *cmdList, CList *textList); // 0x0049CD7C
+void PlaySoundAtEntity(CItem *entity, uint16_t soundID, uint16_t volume); // 0x0049D026
+void PlaySoundAtLocation(CLocation *loc, uint16_t soundID, uint16_t volume); // 0x0049D07F
+void SendSoundToEntity(CItem *entity, int soundId, int volume); // 0x0049D0B7
+void SendSoundAtEntity(CItem *entity, int soundId, int volume); // 0x0049D0F2
+void PlayMusicToNearby(CItem *entity, uint16_t musicId); // 0x0049D130
+void PlayMusicToEntity(CItem *entity, uint16_t musicId); // 0x0049D173
+void PacketManager_MakePacket_TEXT_UNICODE(
+        uint8_t *buf, CItem *entity, CItem *entity2, uint8_t speechType, uint16_t *text, uint16_t hue, uint16_t font, uint32_t lang); // 0x004DAC38
+void PacketManager_MakePacket_SKILLS_Ext(uint8_t *buf, int maxSkills, CItem *player);
+void PacketManager_MakePacket_SKILLS_SINGLE_Ext(uint8_t *buf, uint16_t skillID, uint16_t value, uint16_t base, uint8_t lock);
+uint16_t PacketManager_MakePacket_ACCT_LOGIN_FAIL(uint8_t *buf, uint8_t reason);
+uint16_t PacketManager_MakePacket_BRITANNIA_LIST(uint8_t *buf);
+uint16_t PacketManager_MakePacket_USER_SERVER(uint8_t *buf, uint16_t numBritannia, uint16_t port, uint32_t authSeed);
+uint16_t PacketManager_MakePacket_FEATURES(uint8_t *buf);
+uint16_t PacketManager_MakePacket_CITIES_AND_CHARS(uint8_t *buf, uint8_t numCharacters, char *characterNames, char *characterPasswords);
+
+#endif /* PACKET_MANAGER_H_ */
+
+
+=== packet_utils.h ===
+#ifndef PACKET_UTILS_H_
+#define PACKET_UTILS_H_
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+	PacketDynamicSize = 0x8000,
+};
+
+extern uint16_t g_PacketTable[]; // 0x0061F138
+extern const size_t g_PacketTableSize;
+extern uint16_t g_PacketOffset;
+extern uint16_t g_PacketSize;
+extern uint16_t g_PacketTable_12535[];
+
+uint16_t PutPacketType(uint8_t *buf, uint8_t packetType, int size); // 0x004923FC
+uint32_t *GetByte(uint8_t *buf, uint32_t *off, uint8_t *v); // 0x0049244C
+uint32_t *GetWord(uint8_t *buf, uint32_t *off, uint16_t *v); // 0x00492481
+uint32_t *GetDWord(uint8_t *buf, uint32_t *off, uint32_t *v); // 0x00492515
+uint32_t *GetString(uint8_t *buf, uint32_t *off, char **str, int len); // 0x0049255F
+void GetNullTermString(uint8_t *buf, uint32_t *off, char **str); // 0x00492593
+uint16_t PutByte(uint8_t *buf, uint8_t v); // 0x004925D6
+uint16_t PutWord(uint8_t *buf, ...); // 0x00492610
+uint16_t PutDWord(uint8_t *buf, ...); // 0x004926B0
+uint16_t PutString(uint8_t *buf, char *str, int len); // 0x00492700
+uint32_t htonl_inplace(uint32_t *v); // 0x0049DA00
+uint16_t htons_inplace(uint16_t *v); // 0x0049DA20
+uint32_t ntohl_inplace(uint32_t *v); // 0x0049DA40
+uint16_t ntohs_inplace(uint16_t *v); // 0x0049DA60
+void WriteInt32LE(char **cursor, int32_t value); // 0x004B38E6
+void WriteInt16LE(char **cursor, int16_t value); // 0x004B39D2
+int32_t ReadInt32LE(char **cursor); // 0x004B3A48
+int16_t ReadInt16LE(char **cursor); // 0x004B3A88
+
+#endif /* PACKET_UTILS_H_ */
+
+
+=== socket.h ===
+#ifndef SOCKET_H_
+#define SOCKET_H_
+
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/time.h>
+
+__extension__ typedef struct CListenSocket CListenSocket;
+__extension__ typedef struct CSocket CSocket;
+__extension__ typedef struct CSocketBuffer CSocketBuffer;
+__extension__ typedef struct CSocket_vtable CSocket_vtable;
+__extension__ typedef struct TwofishSendCipher TwofishSendCipher;
+
+/*
+ * Outbound pending-send buffer, linked off CSocket's send queue and the
+ * global GLOBAL_CSocketBuffer free chain.
+ */
+struct CSocketBuffer {
+	CSocketBuffer *next;
+	CSocketBuffer *prev;
+	CSocket *socket;
+	uint8_t *buf;
+	int size;
+};
+
+/*
+ * Base non-blocking socket, specialized by CUserSock (game connection)
+ * and CListenSocket. The comp flag and sendCipher are CUSTOM fields
+ * used for compression selection and the 2.0.4+ Twofish send cipher.
+ */
+// clang-format off
+struct CSocket {
+	CSocket_vtable *vtable;
+	CSocket *next;
+	CSocket *prev;
+	int s;
+	int status;
+	CSocketBuffer *firstSocketBuffer;
+	CSocketBuffer *lastSocketBuffer;
+	int totalSent;
+	int totalSize;
+	char *name;
+	int comp;                      // CUSTOM: compression selection
+#if __SIZEOF_POINTER__ == 8
+	int _pad64;                    // 64-bit alignment pad
+#endif
+	TwofishSendCipher *sendCipher; // CUSTOM: 2.0.4+ server->client XOR
+};
+// clang-format on
+
+/*
+ * Vtable layout for CSocket.
+ */
+struct CSocket_vtable {
+	CSocket *(*Destructor)(CSocket *, uint8_t);
+	CSocket *(*Recv)(CSocket *);
+	CSocket *(*Send)(CSocket *);
+	int (*IsBuffer)(CSocket *);
+	CSocket *(*Close)(CSocket *);
+};
+
+/*
+ * CSocket.status states.
+ */
+enum {
+	SocketClosing = 1,
+	SocketClosed = 2,
+	SocketThree = 3,
+	SocketDestroyed = 5,
+};
+
+extern CSocket_vtable VTABLE_CSocket;
+extern CSocket *GLOBAL_CSocket_first;
+extern CSocket *GLOBAL_CSocket_last;
+extern CSocketBuffer *GLOBAL_CSocketBuffer;
+
+void Noop_47DF20(const char *msg); // 0x0047DF20
+void Socket_Init(void); // 0x0047E01D
+void Socket_Shutdown(void); // 0x0047E09D
+CSocket *Server_Select(int32_t usec); // 0x0047E0A7
+CSocket *Socket_Copy_To_CSocketBuffer(CSocket *this, uint8_t *buf, size_t size); // 0x0047E42D
+CSocket *Copy_To_CSocketBuffer2(CSocket *this, uint8_t *src, size_t size); // 0x0047E42D
+CSocket *Copy_To_CSocketBuffer(CSocket *this, uint8_t *src, size_t size); // 0x0047E42D
+void Noop_47FA00(void); // 0x0047FA00
+void Socket_DestructAll(); // 0x0047FA05
+CSocket *Socket_SelectWithTimeout(struct timeval *timeout, int receive); // 0x0047FA46
+uint32_t Socket_SendAll(); // 0x0047FD63
+CSocketBuffer *CSocketBuffer_Delete(CSocketBuffer *this); // 0x0047FDDD
+CSocket *Append_To_CSocketBuffer(CSocket *socket, uint8_t *buf, size_t size); // 0x0047FE78
+signed int CSocketBuffer_Send(CSocketBuffer *this); // 0x0047FF00
+CSocket *CSocket_Constructor(CSocket *this); // 0x0047FFCE
+CSocket *CSocket_Delete(CSocket *this); // 0x0048005F
+CSocket *CSocket_SetSocket(CSocket *this, int fd); // 0x004800FB
+int CSocket_SetBlock(CSocket *this, int blocking); // 0x00480111
+int CSocket_IsBuffer(CSocket *this); // 0x00480131
+CSocket *CSocket_Close(CSocket *this); // 0x0048014A
+CSocket *CSocket_Send(CSocket *this); // 0x00480183
+CSocket *CListenSocket_Constructor(CSocket *this); // 0x004802E3
+CListenSocket *CListenSocket_Constructor_Listen(CListenSocket *this, uint16_t port); // 0x0048030C
+CSocket *CListenSocket_Delete(CSocket *this); // 0x0048037B
+uint16_t CListenSocket_Listen(CListenSocket *this, uint16_t port, int backlog); // 0x00480397
+CListenSocket *CListenSocket_ListenRange(CListenSocket *this, int startPort, int endPort, int backlog); // 0x004804E8
+int CListenSocket_Accept(CListenSocket *this, uint32_t *addr); // 0x0048065E
+int SetSocketBlocking(int s, int blocking); // 0x004806E4
+CSocket *CSocketBuffer_Add(CSocketBuffer *this, CSocket *socket, uint8_t *buf, int size); // 0x00480710
+CSocket *CSocket_Destructor(CSocket *this, uint8_t v); // 0x004807A0
+CSocket *CListenSocket_Destructor(CSocket *this, uint8_t v); // 0x004807D0
+
+#endif /* SOCKET_H_ */
+
+
+=== usersock.h ===
+#ifndef USERSOCK_H_
+#define USERSOCK_H_
+
+#include <stdint.h>
+
+#include "socket.h"
+
+__extension__ typedef struct CSocket CSocket;
+__extension__ typedef struct CUserSock CUserSock;
+__extension__ typedef struct CUserSock_vtable CUserSock_vtable;
+__extension__ typedef struct CGameCrypt CGameCrypt;
+__extension__ typedef struct TwofishCipher TwofishCipher;
+__extension__ typedef struct CPlayer CPlayer;
+__extension__ typedef struct CAccount CAccount;
+__extension__ typedef struct CListenSocket CListenSocket;
+
+/*
+ * Game-connection socket: CSocket plus a 64KiB recv buffer, the bound
+ * CPlayer, and per-connection decryption state. Everything past player
+ * is CUSTOM multi-client support (the binary shipped with XOR only).
+ */
+struct CUserSock {
+	CSocket socket;
+	uint8_t buf[65536];
+	int invalidPacketCount;
+	int curr;
+	int addr;
+	int seedConsumed;
+	CPlayer *player;
+	uint32_t cryptKey1;          // XOR key (rotates per byte)
+	uint32_t cryptKey2;          // rotation helper
+	int encrypted;
+#if __SIZEOF_POINTER__ == 8
+	int _pad64;                  // 64-bit alignment pad
+#endif
+	CGameCrypt *gameCrypt;       // Blowfish (1.26.0-2.0.3)
+	TwofishCipher *twofishCrypt; // Twofish (2.0.4+)
+	uint32_t cryptA1;
+	uint32_t cryptA2;
+	uint32_t cryptB;
+	int cryptDoubleRound;
+	int cryptPolynomial;         // 1.25.36 polynomial cipher
+	int detectedBfIndex;         // Blowfish table index from auto-detect
+	int detectedKeyIndex;        // CLIENT_* from auto-detect (-1 if none)
+	int detectedGodClient;       // 1 if plaintext GodClient 2.0.8n
+	uint16_t *packetTable;       // proto-specific packet sizes
+	char clientVersion[24];      // version string from 0xBD
+	CAccount *account;
+};
+
+/*
+ * Vtable layout for CUserSock.
+ */
+struct CUserSock_vtable {
+	CUserSock *(*Destructor)(CUserSock *, uint8_t);
+	int16_t (*Recv)(CUserSock *);
+	CSocket *(*Send)(CSocket *);
+	int (*IsBuffer)(CSocket *);
+	CSocket *(*Close)(CSocket *);
+};
+
+extern CUserSock_vtable VTABLE_CUserSock;
+extern CUserSock *GLOBAL_CUserSock;
+extern uint8_t g_ServerAddr[4];
+extern uint16_t g_ServerPort;
+
+uint16_t UserSock_DoHandlePacket(CUserSock *this); // 0x0047EB43
+int CUserSock_Accept(CListenSocket *this); // 0x0047EF0C
+CUserSock *CUserSock_Constructor(CUserSock *this, int s, int addr); // 0x0047EF93
+CSocket *CUserSock_Delete(CUserSock *this); // 0x0047F060
+int16_t CUserSock_Handle_Input(CUserSock *this); // 0x0047F0FF
+void CUserSock_SendPacketRaw(CUserSock *this, uint8_t *buf, uint32_t size); // 0x0047F222
+CUserSock *CUserSock_Destructor(CUserSock *this, uint8_t v); // 0x0047F280
+int IsPacketDynamicSize2(uint8_t type); // 0x0047F320
+void UserSock_Decrypt(CUserSock *this, uint8_t *buf, int len); // 0x0047F340
+void CUserSock_GetServerIP(CUserSock *this);
+void CUserSock_InitCrypt(CUserSock *this, uint32_t seed);
+
+#endif /* USERSOCK_H_ */
+
+
+=== usersock.c (switch statements) ===
+// usersock.c lines 92-165:
+				this->packetTable = pa->packetTable;
+				if (pa->clientEnum >= 0)
+					this->detectedKeyIndex = pa->clientEnum;
+				switch (pa->gameCipher) {
+				case GAME_BF_TF:
+                                // 2.0.0c-2.0.3: BF with rotation + TF.
+                                // Trial decrypt: try TF+BF, fall back to BF only.
+					this->gameCrypt = (CGameCrypt *)malloc(sizeof(CGameCrypt));
+					if (this->gameCrypt)
+						CGameCrypt_InitWithRotation(this->gameCrypt, pa->bfIndex);
+					this->twofishCrypt = (TwofishCipher *)malloc(sizeof(TwofishCipher));
+					TwofishCipher_Init(this->twofishCrypt, htonl(seed));
+					{
+						int dataLen = this->curr - 4;
+						uint8_t *saved = malloc(dataLen);
+						memcpy(saved, &this->buf[4], dataLen);
+
+						TwofishCipher_Decrypt(this->twofishCrypt, &this->buf[4], dataLen);
+						CGameCrypt_Decrypt(this->gameCrypt, &this->buf[4], dataLen);
+
+						if (this->buf[4] == 0x91) {
+							free(saved);
+						} else {
+							memcpy(&this->buf[4], saved, dataLen);
+							free(saved);
+							CGameCrypt_Init(this->gameCrypt, this->gameCrypt->tableIndex);
+							CGameCrypt_Decrypt(this->gameCrypt, &this->buf[4], dataLen);
+							if (this->buf[4] == 0x91) {
+								free(this->twofishCrypt);
+								this->twofishCrypt = NULL;
+							} else {
+								PendingAuth_Remove(seed);
+								this->socket.status = SocketClosing;
+								return 0;
+							}
+						}
+					}
+					break;
+				case GAME_TF:
+                                // 2.0.4+: Twofish only.
+					this->twofishCrypt = (TwofishCipher *)malloc(sizeof(TwofishCipher));
+					TwofishCipher_Init(this->twofishCrypt, htonl(seed));
+					this->socket.sendCipher = malloc(sizeof(TwofishSendCipher));
+					TwofishSendCipher_Init(this->socket.sendCipher, this->twofishCrypt);
+					if (this->curr > 4)
+						TwofishCipher_Decrypt(this->twofishCrypt, &this->buf[4], this->curr - 4);
+					break;
+				case GAME_BF:
+                                // 1.26.0-2.0.0b: Blowfish only (no rotation).
+					this->gameCrypt = (CGameCrypt *)malloc(sizeof(CGameCrypt));
+					if (this->gameCrypt)
+						CGameCrypt_Init(this->gameCrypt, pa->bfIndex);
+					if (this->curr > 4)
+						CGameCrypt_Decrypt(this->gameCrypt, &this->buf[4], this->curr - 4);
+					break;
+				case GAME_NONE:
+                                // Plaintext or 1.25.x XOR inherited from login.
+					if (pa->xorVersion >= 0) {
+						const ClientVersionInfo *xorInfo = Version_Find(pa->xorVersion);
+						if (xorInfo) {
+							this->cryptA1 = xorInfo->cryptA1;
+							this->cryptA2 = xorInfo->cryptA2;
+							this->cryptB = xorInfo->cryptB;
+							this->cryptDoubleRound = (xorInfo->cipherType == CIPHER_DOUBLE_ROUND);
+							this->cryptPolynomial = (xorInfo->cipherType == CIPHER_POLYNOMIAL);
+							CUserSock_InitCrypt(this, seed);
+							if (this->curr > 4)
+								UserSock_Decrypt(this, &this->buf[4], this->curr - 4);
+							Log_Game(this->addr, "game connection: inherited XOR cipher from %s", xorInfo->name);
+						}
+					}
+					break;
+				}
+				PendingAuth_Remove(seed);
+
+---
+// usersock.c lines 247-288:
+		if (this->curr < (int)(g_PacketSize & 0xFFFF))
+			return result;
+		PacketGetDynamicSize(buf);
+		switch (*packetType) {
+		case 0x00: // PacketType_LOGIN
+			HandlePacket_LOGIN(this, buf);
+			break;
+		case PacketType_PRELOGIN: // 0x5D
+			HandlePacket_PRELOGIN(this, buf);
+			break;
+		case PacketType_ACCT_LOGIN_REQ: // 0x80
+			HandlePacket_ACCT_LOGIN_REQ(this, buf);
+			break;
+		case PacketType_ACCT_DEL_CHAR: // 0x83
+			HandlePacket_ACCT_DEL_CHAR(this, buf);
+			break;
+		case PacketType_CHG_CHAR_PW: // 0x84
+			HandlePacket_CHG_CHAR_PW(this, buf);
+			break;
+		case PacketType_POSTLOGIN: // 0x91
+			HandlePacket_POSTLOGIN(this, buf);
+			break;
+		// MODIFIED: BRITANNIA_SELECT not in binary's CUserSock switch.
+		// Binary handles it in DoHandlePacket_Player (0xA0, case 41).
+		// Clients >= 1.25.30 send 0xA0 on the login connection before a player
+		// exists, so we handle it here for multi-client support.
+		case PacketType_BRITANNIA_SELECT: // 0xA0
+			HandlePacket_BRITANNIA_SELECT(this, buf);
+			break;
+		// MODIFIED: CLIENT_VERSION (0xBD) arrives after POSTLOGIN but before
+		// PRELOGIN/character-select, so this->player is not yet set.
+		// Dispatch at the CUserSock layer so clientVersion is populated in
+		// time for PRELOGIN's auth log event.
+		case PacketType_CLIENT_VERSION: // 0xBD
+			HandlePacket_CLIENT_VERSION(this, buf);
+			break;
+		default:
+			if (this->player)
+				DoHandlePacket_Player(this->player, *packetType, buf);
+			break;
+		}
+		g_PacketSize = g_PacketSize & 0xFFFF;
+
